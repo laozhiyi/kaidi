@@ -205,16 +205,17 @@ function smokeRender(code) {
     for (const value of fixture.absent || []) assert.ok(!content.includes(value), fixture.title + ' 不应展示：' + value);
     if (data.phoneLoginEnabled === false) assert.ok(!controls.some(button => button.attr.openType === 'getPhoneNumber'), fixture.title + ' 不应挂载手机号授权控件');
     if (fixture.identityLogin) {
-      const login = controls.filter(button => button.attr.bindtap === 'bindOpenWechatProfile');
-      assert.equal(login.length, 1, fixture.title + ' 必须明确点击微信登录');
-      assert.equal(nodeText(login[0]), data.identityLoggingIn ? '微信登录中' : '点击微信登录');
+      const login = controls.filter(button => button.attr.bindtap === 'bindConfirmLoginConsent');
+      assert.equal(login.length, 1, fixture.title + ' 只保留一个确认微信登录按钮');
+      assert.equal(controls.some(button => button.attr.bindtap === 'bindOpenWechatProfile'), false);
+      assert.equal(nodeText(login[0]), data.identityLoggingIn ? '微信登录中' : '确认微信登录');
       assert.ok(!login[0].attr.openType, '基础登录不能调用原生手机号能力');
-      assert.equal(!!login[0].attr.disabled, !!data.identityLoggingIn);
+      assert.equal(!!login[0].attr.disabled, !!(!data.loginConsentChecked || data.identityLoggingIn || data.phoneAuthorizing || data.saving));
       assert.ok(!elements.some(node => node.tag === 'wx-input'), '点击登录前不读取或展示个人资料');
     }
     if (fixture.login) {
       const phone = controls.find(button => button.attr.bindgetphonenumber === 'bindWechatLogin');
-      assert.equal(phone && phone.attr.openType, 'getPhoneNumber', fixture.title + ' 必须使用微信手机号授权');
+      assert.equal(phone && phone.attr.openType, data.loginConsentConfirmed && data.loginConsentChecked ? 'getPhoneNumber' : '', fixture.title + ' 确认协议后才启用微信手机号授权');
       assert.equal(!!phone.attr.disabled, !!data.phoneAuthorizing);
       assert.ok(!elements.some(node => node.tag === 'wx-input'), '授权前不展示手填注册表');
       assert.equal(controls.some(button => button.attr.bindtap === 'bindManualRegistration'), false, '手动注册选项已移除，服务端开关不能重新显示');

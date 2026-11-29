@@ -161,7 +161,9 @@ function harness(options = {}) {
     load(filename);
     const definition = definitions.get(filename);
     // Legacy scenarios intentionally retain the phone flow; basic-login cases disable it.
-    return { ...definition, data: { ...structuredClone(definition.data), phoneLoginEnabled: options.phoneLoginEnabled !== false }, setData(values, callback) {
+    return { ...definition, data: { ...structuredClone(definition.data), phoneLoginEnabled: options.phoneLoginEnabled !== false,
+      // Existing login scenarios start after the explicit consent step.
+      ...(relative === 'my/reg/my_reg.js' && options.loginConsent !== false ? { loginConsentChecked: true, loginConsentConfirmed: true } : {}) }, setData(values, callback) {
       for (const [key, value] of Object.entries(values)) {
         const parts = key.split('.'); let target = this.data;
         for (const part of parts.slice(0, -1)) target = target[part] ||= {};
@@ -270,6 +272,41 @@ test('unfinished-order rejection leaves the user logged in and reports the serve
   assert.ok(h.passport.getToken());
   assert.ok(h.messages.some(message => /未完成/.test(message)));
   assert.equal(h.navigation.length, 0);
+});
+
+test('login requires an unchecked-by-default choice and explicit confirmation before identity requests', async () => {
+  const h = harness({ realPassport: true, phoneLoginEnabled: false, loginConsent: false });
+  h.passport.logout();
+  const page = h.page('my/reg/my_reg.js'); await page.onLoad(); h.calls.length = 0;
+  assert.equal(page.data.loginConsentChecked, false);
+  assert.equal(page.data.loginConsentConfirmed, false);
+  await page.bindOpenWechatProfile();
+  assert.equal(page.data.loginConsentVisible, true);
+  assert.equal(h.calls.length, 0);
+  page.bindAgreementTap(); page.bindViewPrivacy();
+  assert.equal(page.data.loginConsentChecked, false);
+  await page.bindWechatAccountLogin(); await page.bindConfirmLoginConsent();
+  assert.equal(h.calls.length, 0);
+  page.bindLoginConsentChange(event({}, ['agree']));
+  await page.bindWechatAccountLogin();
+  assert.equal(h.calls.length, 0, 'checking alone must not start login');
+  await page.bindConfirmLoginConsent();
+  assert.equal(h.calls.filter(call => call.route === 'passport/wechat_identity_login').length, 1);
+  page.bindLoginConsentChange(event({}, []));
+  assert.equal(page.data.loginConsentConfirmed, false);
+});
+
+test('phone authorization cannot start before explicit login consent', async () => {
+  const h = harness({ realPassport: true, loginConsent: false }); h.passport.logout();
+  const page = h.page('my/reg/my_reg.js');
+  page.bindRequirePhoneConsent();
+  await page.bindWechatLogin({ detail: { code: 'blocked-phone-code' } });
+  assert.equal(page.data.loginConsentVisible, true);
+  assert.equal(h.calls.length, 0);
+  page.bindLoginConsentChange(event({}, ['agree']));
+  await page.bindConfirmLoginConsent();
+  assert.equal(page.data.loginConsentConfirmed, true);
+  assert.equal(h.calls.length, 0, 'confirming consent does not invoke native phone authorization');
 });
 
 test('the WeChat login button starts a single identity login and continues to personal details', async () => {

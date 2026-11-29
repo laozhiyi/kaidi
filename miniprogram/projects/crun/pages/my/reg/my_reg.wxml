@@ -10,10 +10,13 @@
     <view class="login-card">
       <view class="login-card-title">微信登录</view>
       <view class="login-card-desc">登录后同步个人资料、订单进度与消息</view>
-      <button class="login-submit" bindtap="bindOpenWechatProfile" loading="{{identityLoggingIn}}" disabled="{{identityLoggingIn || saving}}">{{identityLoggingIn ? '微信登录中' : '点击微信登录'}}</button>
       <view class="login-tip">已有资料的账号登录后直接进入“我的”，新账号才需要填写资料</view>
       <view wx:if="{{loginError}}" class="profile-save-error login-error">{{loginError}}</view>
-      <view class="login-agreement">注册前请阅读<text class="login-agreement-link" bindtap="bindAgreementTap">《用户服务协议》</text>和<text class="login-agreement-link" bindtap="bindViewPrivacy">《隐私政策》</text></view>
+      <view class="login-consent">
+        <view class="login-agreement">请阅读<text class="login-agreement-link" bindtap="bindAgreementTap">《用户服务协议》</text>和<text class="login-agreement-link" bindtap="bindViewPrivacy">《隐私政策》</text></view>
+        <checkbox-group bindchange="bindLoginConsentChange"><label class="login-consent-choice"><checkbox value="agree" checked="{{loginConsentChecked}}" disabled="{{identityLoggingIn || phoneAuthorizing || saving}}" color="#397bc8" />我已阅读并同意以上协议</label></checkbox-group>
+        <button class="login-consent-confirm" bindtap="bindConfirmLoginConsent" loading="{{identityLoggingIn}}" disabled="{{!loginConsentChecked || identityLoggingIn || phoneAuthorizing || saving}}">{{identityLoggingIn ? '微信登录中' : phoneLoginEnabled ? '确认同意' : '确认微信登录'}}</button>
+      </view>
     </view>
     <view class="login-services">
       <view class="login-services-title">平台服务</view>
@@ -39,11 +42,15 @@
         <button form-type="submit" loading="{{saving}}" disabled="{{saving || phoneAuthorizing}}" class="profile-save wechat-login-button">保存资料并继续</button>
       </block>
       <block wx:else>
-        <button wx:if="{{canGetWechatPhone}}" class="wechat-login-button" open-type="getPhoneNumber" bindtap="bindWechatPhoneTap" bindgetphonenumber="bindWechatLogin" loading="{{phoneAuthorizing}}" disabled="{{phoneAuthorizing}}">微信手机号一键登录</button>
+        <button wx:if="{{canGetWechatPhone}}" class="wechat-login-button" open-type="{{loginConsentConfirmed && loginConsentChecked ? 'getPhoneNumber' : ''}}" bindtap="bindRequirePhoneConsent" bindgetphonenumber="bindWechatLogin" loading="{{phoneAuthorizing}}" disabled="{{phoneAuthorizing}}">微信手机号一键登录</button>
         <view wx:else class="wechat-login-note">当前微信不支持手机号授权，请更新微信后重试</view>
       </block>
       <view wx:if="{{loginError || saveError}}" class="profile-save-error">{{saveError || loginError}}</view>
-      <view class="login-agreement">注册前请阅读<text class="login-agreement-link" bindtap="bindAgreementTap">《用户服务协议》</text>和<text class="login-agreement-link" bindtap="bindViewPrivacy">《隐私政策》</text></view>
+      <view class="login-consent">
+        <view class="login-agreement">请阅读<text class="login-agreement-link" bindtap="bindAgreementTap">《用户服务协议》</text>和<text class="login-agreement-link" bindtap="bindViewPrivacy">《隐私政策》</text></view>
+        <checkbox-group bindchange="bindLoginConsentChange"><label class="login-consent-choice"><checkbox value="agree" checked="{{loginConsentChecked}}" disabled="{{identityLoggingIn || phoneAuthorizing || saving}}" color="#397bc8" />我已阅读并同意以上协议</label></checkbox-group>
+        <button class="login-consent-confirm" bindtap="bindConfirmLoginConsent" loading="{{identityLoggingIn}}" disabled="{{!loginConsentChecked || identityLoggingIn || phoneAuthorizing || saving}}">{{identityLoggingIn ? '微信登录中' : phoneLoginEnabled ? '确认同意' : '确认微信登录'}}</button>
+      </view>
     </form>
   </block>
 </view>

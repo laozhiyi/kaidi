@@ -3,7 +3,7 @@ const InviteBiz = require('../../../biz/invite_biz.js');
 const PassportBiz = require('../../../../../comm/biz/passport_biz.js');
 const profileMethods = require('../profile_methods.js');
 Page(Object.assign({
-  data: { isLoad: false, isEdit: false, hasSession: false, wechatProfileVisible: false, showContactProfile: false, identityLoggingIn: false, phoneLoginEnabled: false,
+  data: { loginConsentVisible: false, loginConsentChecked: false, loginConsentConfirmed: false, isLoad: false, isEdit: false, hasSession: false, wechatProfileVisible: false, showContactProfile: false, identityLoggingIn: false, phoneLoginEnabled: false,
     phoneVerified: false, phoneAuthorizing: false, allowManualRegistration: false,
     canGetWechatPhone: true, canChooseWechatAvatar: true, canUseWechatNickname: true, loginError: '', loadError: '', inviteCode: '', retUrl: '' },
   async onLoad(options = {}) {
@@ -98,10 +98,35 @@ Page(Object.assign({
   bindAgreementTap() { wx.navigateTo({ url: '/projects/crun/pages/about/agreement/about_agreement?key=user' }); },
   bindOpenWechatProfile() {
     if (this._unloaded || this._navigating || this.data.phoneLoginEnabled || this.data.identityLoggingIn || this.data.saving) return;
-    return this.bindWechatAccountLogin();
+    if (this.data.loginConsentChecked && this.data.loginConsentConfirmed) return this.bindWechatAccountLogin();
+    this.setData({ loginConsentVisible: true, loginError: '' });
+  },
+  bindRequirePhoneConsent() {
+    if (!this._checkLoginConsent()) return;
+    return profileMethods.bindWechatPhoneTap.call(this);
+  },
+  bindLoginConsentChange(e) {
+    if (this.data.identityLoggingIn || this.data.phoneAuthorizing || this.data.saving) return;
+    const checked = Array.isArray(e.detail.value) && e.detail.value.includes('agree');
+    this.setData({ loginConsentChecked: checked, loginConsentConfirmed: false, loginError: '' });
+  },
+  bindConfirmLoginConsent() {
+    if (this._unloaded || this.data.identityLoggingIn || this.data.phoneAuthorizing || this.data.saving) return;
+    if (!this.data.loginConsentChecked) {
+      this.setData({ loginError: '请阅读并勾选同意用户服务协议和隐私政策' });
+      return;
+    }
+    this.setData({ loginConsentConfirmed: true, loginError: '' });
+    if (!this.data.phoneLoginEnabled) return this.bindWechatAccountLogin();
+  },
+  _checkLoginConsent() {
+    if (this.data.loginConsentChecked && this.data.loginConsentConfirmed) return true;
+    this.setData({ loginConsentVisible: true, loginError: '请阅读并勾选协议，再点击确认按钮' });
+    return false;
   },
   async bindWechatAccountLogin() {
     if (this._unloaded || this._navigating || this._loadingLoginState || this.data.phoneLoginEnabled === true || this.data.identityLoggingIn || this.data.phoneAuthorizing || this.data.saving) return;
+    if (!this._checkLoginConsent()) return;
     const version = this._detailVersion = (this._detailVersion || 0) + 1;
     const isCurrent = () => !this._unloaded && version === this._detailVersion;
     this.setData({ identityLoggingIn: true, loginError: '', loadError: '' });
@@ -134,6 +159,7 @@ Page(Object.assign({
   },
   async bindWechatLogin(e) {
     if (this._unloaded || this._loadingLoginState || this.data.phoneLoginEnabled !== true || this.data.phoneAuthorizing || this.data.identityLoggingIn || this.data.saving) return;
+    if (!this._checkLoginConsent()) return;
     this._detailVersion = (this._detailVersion || 0) + 1;
     this.setData({ phoneAuthorizing: true, loginError: '' });
     try {
