@@ -71,12 +71,14 @@ test('redundant pages are removed while export and role-specific workflows remai
   for (const key of ['orders', 'feedback', 'analytics', 'settings']) assert.ok(read(mini + 'admin/index/home/admin_home.wxml').includes('data-key="' + key + '"'));
 });
 test('new-page development settings do not use hot reload or unused-file filtering', () => {
-  assert.equal(JSON.parse(read('project.config.json')).setting.compileHotReLoad, false);
-  // 私有配置只存在于开发者本机，不进仓库；存在时它会覆盖共享配置，需要一并检查。
+  const shared = JSON.parse(read('project.config.json'));
+  assert.equal(shared.setting.compileHotReLoad, false);
+  // 私有配置只存在于开发者本机；未覆盖的选项继续使用共享配置。
   if (!fs.existsSync(path.join(root, 'project.private.config.json'))) return;
   const config = JSON.parse(read('project.private.config.json'));
-  assert.equal(config.setting.compileHotReLoad, false);
-  assert.equal(config.setting.ignoreDevUnusedFiles, false);
+  const settings = { ...shared.setting, ...config.setting };
+  assert.equal(settings.compileHotReLoad, false);
+  assert.equal(settings.ignoreDevUnusedFiles, false);
 });
 test('redesigned page templates bind only existing handlers', () => {
   for (const route of ['about/index/about_index', 'my/index/my_index', 'admin/index/home/admin_home', 'operations/operations', 'admin/operations/admin_operations', 'feedback/my_list/feedback_my_list']) {

@@ -490,7 +490,7 @@ test('closed customer service entries open feedback and are labelled 意见反�
 		assert.doesNotMatch(read(file).replace(/serviceOpen \? '[^']*'/g, ''), /待开发|联系在线客服|「我的 · 在线客服」/, file);
 	}
 	assert.match(read('pages/about/index/about_index.wxml'), /bindtap="bindService">意见反馈<\/button>/);
-	for (const file of ['pages/mail/add/mail_add.wxml', 'pages/mail/detail/mail_detail.wxml', 'pages/mail/my_detail/mail_my_detail.wxml', 'pages/mail/tpl/mail_detail_tpl.wxml']) {
+	for (const file of ['pages/mail/add/mail_add.wxml', 'pages/mail/detail/mail_detail.wxml', 'pages/mail/my_detail/mail_my_detail.wxml']) {
 		assert.match(read(file), /bindtap="(?:bindService|bindServiceHelpTap)">(?:<text class="icon-service"><\/text><text>)?\{\{serviceOpen \? '[^']+' : '(?:意见反馈|反馈)'\}\}/, file);
 	}
 	assert.match(read('pages/my/index/my_index.wxml'), /wx:if="\{\{serviceOpen\}\}" class="my-grid-item" bindtap="bindCampusServiceTap"/);

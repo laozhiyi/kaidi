@@ -61,16 +61,25 @@ function seed(f, kind) {
 }
 
 for (const kind of lists) {
-  test(kind.name + ' default all tab loads, paginates, switches back from a status and resets search', async () => {
+  test(kind.name + ' default tab loads, all tab paginates, status switches and search resets', async () => {
     const f = listFixture(), rows = seed(f, kind), { page } = f.page(kind.page);
     await page.onLoad();
     assert.equal(page.data.error, '');
     assert.equal(page.data.loading, false);
+    if (kind.name === 'orders') {
+      assert.equal(page.data.status, 3);
+      assert.equal(page.data.total, rows.filter(row => row.MAIL_STATUS === 3).length);
+      assert.ok(page.data.list.every(row => row.MAIL_STATUS === 3));
+      await page.bindStatus(tap('-1'));
+    }
     assert.equal(page.data.status, -1);
     assert.equal(page.data.total, rows.length);
     assert.equal(page.data.list.length, 20);
     assert.equal(page.data.hasMore, true);
-    assert.equal(page.data.list[0]._id, rows.at(-1)._id);
+    const ordered = rows.slice().sort((a, b) =>
+      (kind.name === 'orders' ? Number(b.MAIL_STATUS === 3) - Number(a.MAIL_STATUS === 3) : 0)
+      || rows.indexOf(b) - rows.indexOf(a));
+    assert.deepEqual(Array.from(page.data.list, row => row._id), ordered.slice(0, 20).map(row => row._id));
     await page.bindMore();
     assert.equal(page.data.page, 2);
     assert.equal(page.data.hasMore, false);
@@ -106,7 +115,10 @@ for (const kind of lists) {
       const expected = rows.filter(row => all || row[kind.field] === Number(status));
       assert.equal(result.page, 1);
       assert.equal(result.total, expected.length, 'status=' + status);
-      assert.deepEqual(Array.from(result.list, row => row._id), expected.slice().reverse().slice(0, 20).map(row => row._id));
+      const ordered = expected.slice().sort((a, b) =>
+        (kind.name === 'orders' && all ? Number(b.MAIL_STATUS === 3) - Number(a.MAIL_STATUS === 3) : 0)
+        || rows.indexOf(b) - rows.indexOf(a));
+      assert.deepEqual(Array.from(result.list, row => row._id), ordered.slice(0, 20).map(row => row._id));
     }
   });
 

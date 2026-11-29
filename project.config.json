@@ -39,6 +39,7 @@
 		"showES6CompileOption": false,
 		"useCompilerPlugins": false,
 		"ignoreUploadUnusedFiles": true,
+		"ignoreDevUnusedFiles": false,
 		"useStaticServer": true,
 		"compileWorklet": false,
 		"localPlugins": false,

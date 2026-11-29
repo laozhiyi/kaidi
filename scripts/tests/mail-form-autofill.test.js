@@ -279,7 +279,7 @@ test('the size guide keeps the reference copy verbatim and never shows prices', 
   for (const item of h.page.data.sizeGuide) {
     for (const text of [item.title, item.size, item.examples, item.scene || '']) assert.ok(!/[¥￥]|元/.test(text), text);
   }
-  assert.ok(parcelTemplate.includes('请按实际大小选择哦！若现场发现超大/超重，请双方协商补差价哦~~~'));
+  assert.ok(parcelTemplate.includes('请按实际大小选择哦！请点击参考按钮查看。若现场发现超大/超重，请双方协商补差价哦~~~'));
   assert.ok(sizeGuideWxml.includes('尺寸重量：{{sizeGuideItem.size}}'));
   assert.ok(sizeGuideWxml.includes('具象参照物：{{sizeGuideItem.examples}}'));
   assert.ok(sizeGuideWxml.includes('wx:if="{{sizeGuideItem.scene}}"'));
@@ -309,7 +309,7 @@ test('send keeps the original parcel cards and every addition stays behind the t
   assert.ok(!parcelTemplate.includes('pub-size-guide-toggle'));
   assert.ok(!parcelTemplate.includes('pub-size-guide-body'));
   assert.ok(parcelTemplate.includes('wx:if="{{serviceType !== \'take\'}}" class="pub-price-tip'));
-  assert.ok(parcelTemplate.includes('请按实际大小选择哦！若现场发现超大/超重，请双方协商补差价哦~~~'));
+  assert.ok(parcelTemplate.includes('请按实际大小选择哦！请点击参考按钮查看。若现场发现超大/超重，请双方协商补差价哦~~~'));
   assert.ok(parcelTemplate.indexOf('pub-size-guide-warning') > parcelTemplate.indexOf('pub-packages'));
   assert.ok(parcelTemplate.indexOf('pub-size-guide-warning') < parcelTemplate.indexOf('每件包裹信息'));
   assert.ok(sizeGuideWxml.includes('wx:if="{{serviceType === \'take\' && sizeGuideMark}}"'));
