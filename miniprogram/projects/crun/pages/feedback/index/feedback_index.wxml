@@ -136,3 +136,4 @@
 		hint="支持全部历史订单，含我发布和我接的单" bind:close="bindCloseOrderPicker" bind:select="bindOrderPicked" />
 
 </view>
+<message-popup />

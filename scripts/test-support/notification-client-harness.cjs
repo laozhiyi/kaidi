@@ -7,10 +7,11 @@ const copy = value => value === undefined ? undefined : structuredClone(value);
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 function harness() {
-  let userId = 'poster', timerId = 0;
-  const modules = new Map(), definitions = new Map(), calls = [], timers = new Map(), navigation = [], modals = [], toasts = [], renders = [];
+  let userId = 'poster', timerId = 0, currentPages = [{ route: 'projects/crun/pages/default/index/default_index' }];
+  const modules = new Map(), definitions = new Map(), storage = new Map(), calls = [], timers = new Map(), navigation = [], modals = [], toasts = [], renders = [];
   const summary = { unreadCount: 3, newsUnread: 1, personalUnread: 2, signature: 'one',
-    featuredNews: { _id: 'news', key: 'news:news', newsId: 'news', kind: 'news', title: '校区公告', read: false } };
+    featuredNews: { _id: 'news', key: 'news:news', newsId: 'news', kind: 'news', title: '校区公告', read: false },
+    unreadAlerts: [] };
   const responses = {
     'operations/summary': summary, 'news/featured': { featuredNews: summary.featuredNews },
     'operations/read': { ok: true }, 'operations/read_all': { ok: true },
@@ -33,7 +34,10 @@ function harness() {
     setNavigationBarTitle() {}, stopPullDownRefresh() {}, showToast: value => toasts.push(value),
     navigateTo(value) { navigation.push(value); if (options.navigationFails) { if (value.fail) value.fail(); } else if (value.success) value.success(); if (value.complete) value.complete(); },
     showModal(value) { modals.push(value); if (!options.deferModal && value.success) value.success({ confirm: true }); },
-    switchTab: value => navigation.push(value), removeStorageSync() {}, setStorageSync() {}, getStorageSync() { return ''; }
+    switchTab: value => navigation.push(value),
+    removeStorageSync(key) { storage.delete(key); },
+    setStorageSync(key, value) { storage.set(key, copy(value)); },
+    getStorageSync(key) { return storage.has(key) ? copy(storage.get(key)) : ''; }
   };
   const passport = { getUserId: () => userId, isLogin: () => !!userId, getToken: () => ({ id: userId, name: userId }),
     loginMustBackWin: async () => !!userId, loginMustCancelWin: async () => !!userId, loginSilenceMust: async () => !!userId };
@@ -43,7 +47,7 @@ function harness() {
     if (modules.has(filename)) return modules.get(filename).exports;
     const module = { exports: {} }; modules.set(filename, module);
     vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
-      console, module, wx, Date, getCurrentPages: () => [{ route: 'projects/crun/pages/default/index/default_index' }],
+      console, module, wx, Date, getCurrentPages: () => currentPages,
       setTimeout: (fn, delay) => { const id = ++timerId; timers.set(id, { fn, delay }); return id; }, clearTimeout: id => timers.delete(id),
       clearInterval() {}, Page: definition => definitions.set(filename, definition), Component: definition => definitions.set(filename, definition),
       require(name) {
@@ -62,21 +66,27 @@ function harness() {
     return module.exports;
   }
   function page(relative) {
-    const filename = relative === 'custom-tab-bar/index' ? 'miniprogram/' + relative + '.js' : 'miniprogram/projects/crun/pages/' + relative + '.js';
+    const filename = relative === 'custom-tab-bar/index'
+      ? 'miniprogram/' + relative + '.js'
+      : relative.startsWith('cmpts/')
+        ? 'miniprogram/projects/crun/' + relative + '.js'
+        : 'miniprogram/projects/crun/pages/' + relative + '.js';
     load(filename);
     const definition = definitions.get(path.resolve(root, filename));
     return { ...definition, ...(definition.methods || {}), data: copy(definition.data), selectComponent() { return null; },
       setData(values, callback) { Object.assign(this.data, copy(values)); if (callback) options.deferRender ? renders.push(callback) : callback(); } };
   }
-  return { load, page, calls, responses, summary, timers, navigation, modals, toasts, renders, options, wx,
+  return { load, page, calls, responses, summary, timers, navigation, modals, toasts, renders, options, wx, storage,
     notifications: () => load('miniprogram/projects/crun/biz/notification_biz.js'), setUser: value => { userId = value; },
+    setCurrentPages: pages => { currentPages = pages; },
     async fireTimer() { const [id, timer] = timers.entries().next().value; timers.delete(id); timer.fn(); await tick(); },
     render() { for (const callback of renders.splice(0)) callback(); } };
 }
 // Existing page suites isolate their original feature; notification behavior is exercised by the real module above.
 function notificationStub(request = async () => ({})) {
   const api = harness().notifications();
-  return { messageUrl: api.messageUrl, subscribe: () => () => {}, refresh: async () => ({}), pause() {}, resume() {},
+  return { messageUrl: api.messageUrl, categoryOf: api.categoryOf, subscribe: () => () => {}, refresh: async () => ({}), pause() {}, resume() {},
+    dismissPopup() {}, dismissAllPopups() {},
     markRead: (id, kind = 'notification') => request('operations/read', { id, kind }),
     markAllRead: () => request('operations/read_all') };
 }

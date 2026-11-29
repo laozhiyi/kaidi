@@ -18,7 +18,7 @@
         <view class="reputation-part"><view class="reputation-part-value {{summary.reviews.points < 0 ? 'negative' : 'positive'}}">{{summary.reviews.pointsText}}</view><view class="reputation-part-title">用户评价</view><view class="reputation-small">{{summary.reviews.count}} 条 · {{summary.reviews.averageText}}</view></view>
         <view class="reputation-part"><view class="reputation-part-value {{summary.admin.points < 0 ? 'negative' : 'positive'}}">{{summary.admin.pointsText}}</view><view class="reputation-part-title">申诉审核</view><view class="reputation-small">{{summary.admin.count}} 条 · {{summary.admin.averageText}}</view></view>
       </view>
-      <view class="reputation-hint">基础分与两项评价累计计算，总分限制在 0～100 分。{{summary.rawScore !== summary.score ? '当前累计为 ' + summary.rawScore + ' 分，已按上下限显示。' : ''}}</view>
+      <view class="reputation-hint">基础分与评价/核验项累计计算，总分限制在 0～100 分。{{summary.overdue && summary.overdue.count ? '其中超时核验扣分 ' + summary.overdue.count + ' 次（' + summary.overdue.pointsText + ' 分）。' : ''}}{{summary.rawScore !== summary.score ? '当前累计为 ' + summary.rawScore + ' 分，已按上下限显示。' : ''}}</view>
     </view>
 
     <view class="reputation-card">
@@ -26,6 +26,7 @@
       <view class="reputation-rule-grid"><view wx:for="{{summary.rules}}" wx:key="score" class="reputation-rule"><view class="reputation-rule-star">{{item.score}} 星</view><view class="reputation-rule-points {{item.points < 0 ? 'negative' : 'positive'}}">{{item.pointsText}} 分</view></view></view>
       <view class="reputation-rule-copy">订单完成后，发布者与接单人可互评，每人每单评价一次。收到的评价计入自己的信誉分。</view>
       <view class="reputation-rule-copy">申诉须由管理员核实并给出星级，未审核的申诉不影响分数。修改审核星级会替换原评分，撤销评分会移除对应计分。</view>
+      <view class="reputation-rule-copy">骑手送达超时时，管理员将结合实际超时时长与理由酌情决定是否扣分。</view>
     </view>
 
     <view class="reputation-section-head"><text class="reputation-heading">计分记录</text><text class="reputation-small">下拉可刷新</text></view>
@@ -44,3 +45,4 @@
     <view wx:if="{{list.length && !hasMore && !loading && !error}}" class="reputation-end">已显示全部{{source === 'review' ? '评价' : '审核'}}记录</view>
   </block>
 </view>
+<message-popup />

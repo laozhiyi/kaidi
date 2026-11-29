@@ -3,6 +3,10 @@
   <view class="endtime-sheet" catchtap="stop">
     <view class="endtime-head"><view><view class="endtime-title">接单截止时间</view><view class="endtime-note">骑手需在此时间前接单</view></view><button class="endtime-close endtime-button" bindtap="close" aria-label="关闭时间选择">×</button></view>
     <scroll-view scroll-y class="endtime-body">
+      <view class="endtime-label">快捷选择</view>
+      <view class="endtime-presets">
+        <view wx:for="{{presets}}" wx:key="key" class="endtime-preset {{activePreset === item.key ? 'endtime-preset-active' : ''}}" data-key="{{item.key}}" bindtap="selectPreset">{{item.label}}</view>
+      </view>
       <view class="endtime-label">日期</view>
       <scroll-view scroll-x class="endtime-dates" scroll-into-view="day-{{point.date}}" show-scrollbar="{{false}}"><view class="endtime-date-row"><button wx:for="{{days}}" wx:key="value" id="day-{{item.value}}" class="endtime-date {{point.date === item.value ? 'selected' : ''}} endtime-button" data-value="{{item.value}}" bindtap="selectDate"><view>{{item.label}}</view><view class="endtime-date-text">{{item.date}}</view></button></view></scroll-view>
       <view class="endtime-label">时间 <text class="endtime-text">点击即选</text></view>

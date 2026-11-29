@@ -18,4 +18,19 @@ async function pay(id) {
  if(!status.published)throw new Error(status.status===99?'订单已关闭，已付款项将原路退回':'支付结果确认中，请在订单详情刷新核对');
  return status;
 }
-module.exports={pay,PAY_NOTICE};
+async function paySupplement(id, payNo = '') {
+ const previous = await Ops.get('mail/price_pay_status', { id, payNo });
+ if (previous.paid) return previous;
+ if (previous.status !== 'awaiting_payment') throw new Error('当前无需支付补差价，请刷新订单');
+ const result = await Ops.get('mail/price_pay_prepare', { id, payNo });
+ try { await new Promise((resolve, reject) => wx.requestPayment({ ...result.payment, success: resolve, fail: reject })); }
+ catch (error) {
+  const status = await Ops.get('mail/price_pay_status', { id, payNo: result.payNo || payNo });
+  if (status.paid) return status;
+  throw new Error(/cancel/i.test(error.errMsg || '') ? '补差价支付已取消，可在订单详情继续支付或暂不加价' : '补差价支付结果待确认，请在订单详情核对');
+ }
+ const status = await Ops.get('mail/price_pay_status', { id, payNo: result.payNo || payNo });
+ if (!status.paid) throw new Error('补差价确认中，请稍后刷新订单查看');
+ return status;
+}
+module.exports={pay,paySupplement,PAY_NOTICE};

@@ -1,7 +1,16 @@
 const UI = require('../../../../biz/admin_console_biz.js');
 const Ops = require('../../../../biz/operations_biz.js');
+const PENALTY_OPTIONS = [
+  { deduct: 0, label: '不扣分 (0分 · 非故意短时超时)' },
+  { deduct: 1, label: '扣 1 分' },
+  { deduct: 2, label: '扣 2 分' },
+  { deduct: 3, label: '扣 3 分' },
+  { deduct: 5, label: '扣 5 分' },
+  { deduct: 8, label: '扣 8 分' },
+  { deduct: 10, label: '扣 10 分' }
+];
 Page({
-  data: { id: '', detail: null, loading: false, error: '', notFound: false, busy: false, note: '', resolutionIndex: 0, resolutions: ['恢复原流程', '取消订单', '确认完成'] },
+  data: { id: '', detail: null, loading: false, error: '', notFound: false, busy: false, note: '', resolutionIndex: 0, resolutions: ['恢复原流程', '取消订单', '确认完成'], penaltyOptions: PENALTY_OPTIONS.map(x => x.label), penaltyIndex: 0, penaltyReason: '' },
   onLoad(options = {}) {
     if (!UI.start(this)) return;
     if (!options.id) { this.setData({ notFound: true }); return; }
@@ -26,6 +35,27 @@ Page({
   bindBack() { UI.back('orders'); },
   bindNote(e) { if (!this.data.busy) this.setData({ note: e.detail.value }); },
   bindResolution(e) { const index = Number(e.detail.value); if (!this.data.busy && [0, 1, 2].includes(index)) this.setData({ resolutionIndex: index }); },
+  bindPenaltyOption(e) { const index = Number(e.detail.value); if (!this.data.busy && index >= 0 && index < PENALTY_OPTIONS.length) this.setData({ penaltyIndex: index }); },
+  bindPenaltyReason(e) { if (!this.data.busy) this.setData({ penaltyReason: e.detail.value }); },
+  async bindOverduePenalty() {
+    if (this.data.busy || this.data.loading || this.data.error || !UI.authorize(this) || !this.data.detail || !this.data.detail.canOverduePenalty) return;
+    if (this.data.isServiceAdmin) { Ops.error(new Error('客服账号没有调整信誉分的权限')); return; }
+    const reason = String(this.data.penaltyReason || '').trim();
+    if (!reason) { Ops.error(new Error('请填写超时核验说明')); return; }
+    const opt = PENALTY_OPTIONS[this.data.penaltyIndex] || PENALTY_OPTIONS[0];
+    if (!await UI.confirm('确认超时核验', opt.deduct > 0 ? '将对骑手扣除信誉分 ' + opt.deduct + ' 分并通知骑手，确定提交吗？' : '本次核验不扣除骑手信誉分并记录结论，确定提交吗？')) return;
+    this.setData({ busy: true });
+    try {
+      await Ops.command('admin/operations_overdue_penalty', { id: this.data.detail._id, deduct: opt.deduct, reason });
+      UI.changed(this);
+      if (this._visible) {
+        this.setData({ penaltyReason: '', penaltyIndex: 0 });
+        wx.showToast({ title: '已记录核验结果' });
+        await this.load();
+      }
+    } catch (error) { if (this._visible) Ops.error(error); }
+    finally { if (!this._unloaded) this.setData({ busy: false }); }
+  },
   bindCopy() { if (this.data.detail) wx.setClipboardData({ data: String(this.data.detail.orderNo) }); },
   bindPhone(e) { const phone = e.currentTarget.dataset.phone; if (phone) wx.makePhoneCall({ phoneNumber: String(phone) }); },
   bindUser(e) { const id = e.currentTarget.dataset.id; if (id) UI.go('user', { id }); },

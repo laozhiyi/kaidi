@@ -100,6 +100,7 @@
   },
   "usingComponents": {
     "campus-selector": "/projects/crun/cmpts/campus_selector/campus_selector",
+    "message-popup": "/projects/crun/cmpts/message_popup/message_popup",
     "cmpt-comm-list": "/cmpts/public/list/comm_list_cmpt",
     "cmpt-picker": "/cmpts/public/picker/picker_cmpt",
     "cmpt-modal": "/cmpts/public/modal/modal_cmpt"

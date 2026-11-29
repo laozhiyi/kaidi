@@ -84,3 +84,4 @@
 		<button class="retry-btn" bindtap="bindRefreshTap" loading="{{loading}}">重新加载</button>
 	</view>
 </view>
+<message-popup />

@@ -61,3 +61,4 @@
 <view wx:elif="{{isLoad && !error}}" class="empty">
 	<view class="empty-text">反馈记录不存在或已被删除</view>
 </view>
+<message-popup />

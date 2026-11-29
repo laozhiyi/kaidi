@@ -74,6 +74,7 @@ node scripts/check-miniprogram-pages.cjs --wcc '<微信开发者工具内的 wcc
 | [登录与账户](docs/WECHAT_LOGIN.md) | 微信登录、手机号验证、退出、两小时注销及部署验收 |
 | [后台管理](docs/ADMIN_CONSOLE.md) | 后台页面、角色层级、客服权限、设置保存与页面预览 |
 | [公告与通知](docs/NOTIFICATIONS.md) | 已读规则、站内消息、微信订阅及故障排查 |
+| [订单异常处理](docs/ORDER_EXCEPTIONS.md) | 接单前后改单、释放与取消、补差价协商、超时理由与信誉分处理规则 |
 | [稳定性与并发](docs/RELIABILITY.md) | 幂等、限流、数据权限、任务维护、并发测试和容量检查 |
 | [内容审核](docs/CONTENT_AUDIT.md) | 文字与图片审核的送审范围、错误提示与部署 |
 

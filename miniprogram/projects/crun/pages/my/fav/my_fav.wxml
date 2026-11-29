@@ -13,3 +13,4 @@
   <button wx:if="{{hasMore}}" class="fav-button" bindtap="onReachBottom" loading="{{loading}}" disabled="{{loading}}">加载更多</button>
   <view wx:if="{{list.length && !hasMore && !loading && !error}}" class="fav-end">已显示全部收藏</view>
 </view>
+<message-popup />

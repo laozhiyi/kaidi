@@ -23,3 +23,4 @@
     <button class="home-sheet-cancel" bindtap="bindCloseCampusSheet">取消</button>
   </view>
 </view>
+<message-popup />

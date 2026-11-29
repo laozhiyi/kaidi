@@ -6,7 +6,7 @@ const UserModel = require('../model/user_model.js');
 
 const PAGE_SIZE = 20;
 const NEWS_FIELDS = { _id: true, NEWS_TITLE: true, NEWS_DESC: true, NEWS_ADD_TIME: true, NEWS_EDIT_TIME: true, NEWS_ORDER: true };
-const MESSAGE_FIELDS = { _id: true, title: true, content: true, createdAt: true, read: true, orderId: true, feedbackId: true, reputation: true, chat: true, review: true };
+const MESSAGE_FIELDS = { _id: true, title: true, content: true, action: true, createdAt: true, read: true, orderId: true, feedbackId: true, reputation: true, chat: true, review: true };
 const compare = (a, b) => b.createdAt - a.createdAt || (a.key < b.key ? 1 : a.key > b.key ? -1 : 0);
 
 class NotificationService extends Base {
@@ -37,7 +37,7 @@ class NotificationService extends Base {
 
   _message(row) {
     return { _id: row._id, key: 'notification:' + row._id, kind: 'notification',
-      title: row.title || '系统通知', content: row.content || '', createdAt: Number(row.createdAt) || 0,
+      title: row.title || '系统通知', content: row.content || '', action: row.action || '', createdAt: Number(row.createdAt) || 0,
       read: row.read === true, orderId: row.orderId || '', feedbackId: row.feedbackId || '', reputation: row.reputation === true,
       chat: row.chat === true, review: row.review === true };
   }
@@ -73,16 +73,22 @@ class NotificationService extends Base {
   async summary(userId) {
     await this._reader(userId);
     const cmd = store.database().command;
-    const [news, unread, latest] = await Promise.all([
+    const [news, unread, latest, unreadPersonal] = await Promise.all([
       this._newsFor(userId), this._query('notification', { userId, read: cmd.neq(true) }).count(),
-      this._query('notification', { userId }).field(MESSAGE_FIELDS).orderBy('createdAt', 'desc').orderBy('_id', 'desc').limit(1).get()
+      this._query('notification', { userId }).field(MESSAGE_FIELDS).orderBy('createdAt', 'desc').orderBy('_id', 'desc').limit(1).get(),
+      this._query('notification', { userId, read: cmd.neq(true) }).field(MESSAGE_FIELDS).orderBy('createdAt', 'desc').orderBy('_id', 'desc').limit(5).get()
     ]);
     const ordered = news.slice().sort((a, b) => a.order - b.order || compare(a, b));
     const newsUnread = news.filter(row => !row.read).length;
     const featuredNews = ordered.find(row => row.important && !row.read) || ordered.find(row => !row.read) || ordered[0] || null;
-    return { unreadCount: unread.total + newsUnread, newsUnread, personalUnread: unread.total, featuredNews,
+    const unreadAlerts = unreadPersonal.data.map(row => this._message(row))
+      .concat(ordered.filter(row => !row.read).slice(0, 3))
+      .sort(compare)
+      .slice(0, 5);
+    return { unreadCount: unread.total + newsUnread, newsUnread, personalUnread: unread.total, featuredNews, unreadAlerts,
       signature: store.key(news.map(row => [row._id, row.updatedAt, row.order, row.read]), unread.total,
-        latest.data.map(row => [row._id, row.read, row.createdAt])) };
+        latest.data.map(row => [row._id, row.read, row.createdAt]),
+        unreadAlerts.map(row => [row.key, row.createdAt])) };
   }
 
   _cursor(value) {

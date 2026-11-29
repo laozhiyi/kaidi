@@ -25,10 +25,11 @@ Page({
       ]);
       if (!summary || !Number.isFinite(summary.score) || !summary.reviews || !summary.admin || !records || !Array.isArray(records.list)) throw new Error('信誉分加载失败');
       if (!this._visible || seq !== this._seq) return;
-      const list = records.list.map(row => ({ ...row, pointsText: signed(row.points), stars: '★'.repeat(row.score) + '☆'.repeat(5 - row.score) }));
+      const list = records.list.map(row => ({ ...row, pointsText: signed(row.points), stars: row.score > 0 ? '★'.repeat(row.score) + '☆'.repeat(5 - row.score) : '超时扣分' }));
       this.setData({ summary: { ...summary,
         reviews: { ...summary.reviews, pointsText: signed(summary.reviews.points), averageText: summary.reviews.average === null ? '暂无' : summary.reviews.average + ' 星' },
         admin: { ...summary.admin, pointsText: signed(summary.admin.points), averageText: summary.admin.average === null ? '暂无' : summary.admin.average + ' 星' },
+        overdue: summary.overdue ? { ...summary.overdue, pointsText: signed(summary.overdue.points) } : null,
         rules: (summary.rules || []).map(rule => ({ ...rule, pointsText: signed(rule.points) }))
       }, list: reset ? list : this.data.list.concat(list), page, hasMore: !!records.hasMore, isLoad: true }, () => {
         if (this._notificationId && this._visible && seq === this._seq) Notifications.markRead(this._notificationId).catch(() => {});

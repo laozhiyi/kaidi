@@ -78,13 +78,20 @@ function time(value, short = false) {
 }
 const STATUS = { 0: '待接单', 1: '已接单', 4: '已取件', 2: '待收货', 3: '异常处理中', 9: '已完成', 99: '已取消' };
 const TONES = { 0: 'amber', 1: 'blue', 4: 'blue', 2: 'amber', 3: 'red', 9: 'green', 99: 'muted' };
-const ACTIONS = { publish: '发布订单', edit: '修改订单', accept: '接取订单', pickup: '确认取件', deliver: '提交送达凭证', update_proof: '更新送达凭证', price_propose: '骑手申请调价', price_respond: '发布人处理调价', complete: '确认完成', confirm: '确认收货', cancel: '取消订单', exception: '上报异常', hold: '管理员介入', resume: '恢复配送', resolve: '处理异常', resolve_resume: '恢复配送', resolve_cancel: '取消订单', resolve_complete: '确认完成', expire: '订单到期关闭', overdue: '发送超时提醒', media_purge: '清理凭证' };
+const ACTIONS = { publish: '发布订单', edit: '修改订单', modify: '修改订单信息', modify_propose: '申请跨驿站改址', modify_agree: '同意跨驿站改址', modify_reject: '不同意改址并释放', release: '释放订单', accept: '接取订单', pickup: '确认取件', deliver: '提交送达凭证', update_proof: '更新送达凭证', price_propose: '骑手申请调价', price_respond: '发布人处理调价', price_paid: '发布人完成补差价', complete: '确认完成', confirm: '确认收货', cancel: '取消订单', exception: '上报异常', hold: '管理员介入', resume: '恢复配送', resolve: '处理异常', resolve_resume: '恢复配送', resolve_cancel: '取消订单', resolve_complete: '确认完成', expire: '订单到期关闭', overdue: '发送超时提醒', overdue_reason: '骑手提交超时说明', overdue_penalty: '超时信誉分核验', media_purge: '清理凭证' };
 function order(row) {
   const obj = row.MAIL_OBJ || {};
   const progress = MailUI.progress(row);
+  const due = Number(row.MAIL_DUE_TIME || 0), delivered = Number(row.MAIL_DELIVERED_TIME || 0);
+  const overdueMs = row.MAIL_OVERDUE_DELIVERY && Number(row.MAIL_OVERDUE_DELIVERY.overdueMinutes) > 0
+   ? Number(row.MAIL_OVERDUE_DELIVERY.overdueMinutes) * 60000
+   : due > 0 ? Math.max(0, (delivered > due ? delivered : [1, 3, 4].includes(row.MAIL_STATUS) && Date.now() > due ? Date.now() : 0) - due) : 0;
+  const overdueMinutes = overdueMs > 0 ? Math.ceil(overdueMs / 60000) : 0;
   return { ...row, MAIL_OBJ: obj, statusLabel: row.status || STATUS[row.MAIL_STATUS] || '状态未知', tone: TONES[row.MAIL_STATUS] || 'muted',
     orderNo: row.MAIL_ID || row._id, deliveryAddress: Address.formatOrderAddress(row), createdText: time(row.MAIL_ADD_TIME), dueText: time(row.MAIL_DUE_TIME), endText: time(row.MAIL_END_TIME), expectText: time(row.MAIL_EXPECT_TIME) || time(row.MAIL_END_TIME), requirementText: MailUI.requirementText(row), mediaPurge: MailUI.mediaPurgeNotice(row),
     priceText: Number.isFinite(Number(obj.price)) ? Number(obj.price).toFixed(2) : '—',
+    overdueMinutes,
+    canOverduePenalty: !!row.MAIL_ACCEPT_USER_ID && (!!row.MAIL_OVERDUE_DELIVERY || overdueMinutes > 0),
     showProgress: progress.visible, steps: progress.steps,
     history: (row.MAIL_HISTORY || []).filter(Boolean).map((item, index) => ({ ...item, key: item.id || String(index), timeText: time(item.at), label: ACTIONS[item.action] || '更新订单', actorText: ({ admin: '管理员', poster: '发布人', rider: '接单人', system: '系统' })[item.actor] || '系统' })),
     canProcess: [0, 1, 4, 2, 3].includes(row.MAIL_STATUS)

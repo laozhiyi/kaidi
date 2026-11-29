@@ -600,6 +600,11 @@ page {
 	color: #b06a12;
 }
 
+.req-tag-neutral {
+	background: #f2f5f9;
+	color: #6c7e95;
+}
+
 /* 价格协商待处理提醒（我的接单 / 我的发布） */
 .price-pending {
 	display: flex;

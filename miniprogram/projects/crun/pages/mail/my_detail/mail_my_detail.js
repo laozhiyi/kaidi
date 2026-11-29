@@ -17,7 +17,7 @@ function historyTime(value) {
  return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 19).replace('T', ' ') : '时间未知';
 }
 Page({
- data:{id:'',serviceOpen:require('../../../biz/customer_service_biz.js').OPEN,mail:null,detailUI:null,loading:true,error:false,errorMessage:'',notFound:false,configError:false,confirmGate:false,confirmCountdown:0,busy:false,panel:'',note:'',images:[],imagePreviews:{},video:'',videoPreview:'',deliveryMode:'place',reasons:['取件失败','取件码错误','联系不上','物品损坏','送错地址','订单异常','其他'],reasonIndex:0,config:null,pickupGate:false,priceSheet:false,priceValue:'',priceReason:'',priceReasons:['实际是中件','实际是大件','包裹超重','体积过大']},
+ data:{id:'',serviceOpen:require('../../../biz/customer_service_biz.js').OPEN,mail:null,detailUI:null,loading:true,error:false,errorMessage:'',notFound:false,configError:false,confirmGate:false,confirmCountdown:0,busy:false,panel:'',note:'',images:[],imagePreviews:{},video:'',videoPreview:'',deliveryMode:'place',reasons:['取件失败','取件码错误','联系不上','物品损坏','送错地址','订单异常','其他'],reasonIndex:0,cancelReasons:['临时有变动','信息填错重新下','等待时间过长','面单信息不符且联系不上'],releaseReasons:['临时有事无法配送','取件距离较远','联系不上对方'],overdueReason:'',overdueChips:['驿站排队/找件耗时较长','天气或路况原因延误','联系收件人确认位置耗时','同时配送多单延误'],isDeliverOverdue:false,config:null,pickupGate:false,payConfirmVisible:false,payConfirmSummary:null,priceSheet:false,priceValue:'',priceReason:'',priceReasons:['实际是中件','实际是大件','包裹超重','体积过大']},
  onLoad(options = {}) {
   ProjectBiz.initPage(this);
   this._openPanelAfterLoad = ['pickup', 'deliver', 'update_proof'].includes(options.panel) ? options.panel : '';
@@ -94,6 +94,9 @@ Page({
       else wx.showModal({ title: '暂不能更新凭证', content: '仅接单骑手可在发布者确认收货前更新送达凭证，请查看当前订单进度。', showCancel: false, confirmText: '我知道了' });
      } else if (this.data.detailUI.primary === action) this.bindPanel({ currentTarget: { dataset: { action } } });
      else wx.showModal({ title: '请查看当前订单进度', content: '订单状态已变化，当前无需提交凭证。', showCancel: false, confirmText: '我知道了' });
+    } else if (!this._overduePrompted && !this.data.panel && !this.data.priceSheet && detailUI.canExplainOverdue && !detailUI.overdueDelivery) {
+     this._overduePrompted = true;
+     this.bindPanel({ currentTarget: { dataset: { action: 'overdue_reason' } } });
     }
    });
   } catch (e) {
@@ -103,15 +106,43 @@ Page({
    return { ok: false };
   }
  },
- async bindPayTap() {
+ _buildPayConfirmSummary() {
+  const mail = this.data.mail || {}, obj = mail.MAIL_OBJ || {}, ui = this.data.detailUI || {};
+  const rows = [
+   { label: '服务类型', value: (ui.serviceName || obj.title || '快递代取') + (obj.campus ? ' · ' + obj.campus : '') }
+  ];
+  if (ui.serviceType === 'buy') {
+   if (obj.goods) rows.push({ label: '购买商品', value: String(obj.goods) + (obj.buyQuantity ? ' × ' + obj.buyQuantity : '') });
+   if (obj.address1) rows.push({ label: '购买地点', value: obj.address1 });
+  } else {
+   const parcels = Array.isArray(ui.pickupItems) && ui.pickupItems.length
+    ? ui.pickupItems.map((it, idx) => (idx + 1) + '. ' + (it.label || '包裹') + '｜' + (it.pickupPoint || obj.address1 || '') + (it.code ? '（码:' + it.code + '）' : (it.images && it.images.length ? '（' + it.images.length + '张截图）' : ''))).join('\n')
+    : (obj.address1 || '待补充') + (obj.code ? '（码:' + obj.code + '）' : '');
+   rows.push({ label: '包裹与取件', value: parcels });
+  }
+  rows.push({ label: '送达地址', value: ui.deliveryAddress || obj.address2 || '待补充' });
+  if (ui.requirementText) rows.push({ label: '配送要求', value: ui.requirementText });
+  rows.push({ label: '联系人', value: String(obj.poster || '') + ' ' + String(obj.tel || '') + (obj.tel2 ? ' / ' + obj.tel2 : '') });
+  if (ui.endAt) rows.push({ label: '接单截止', value: ui.endAt });
+  if (obj.desc) rows.push({ label: '备注说明', value: String(obj.desc) });
+  return { rows, totalText: ui.fee || '0.00', tipNote: ui.tipText || '' };
+ },
+ bindPayTap() {
+  if (this.data.busy || !this.data.mail || !this.data.detailUI) return;
+  this.setData({ payConfirmVisible: true, payConfirmSummary: this._buildPayConfirmSummary() });
+ },
+ bindCancelPayConfirm() {
+  if (!this.data.busy) this.setData({ payConfirmVisible: false, payConfirmSummary: null });
+ },
+ async bindConfirmPay() {
   if(this.data.busy)return;
-  this.setData({busy:true});
+  this.setData({payConfirmVisible:false,payConfirmSummary:null,busy:true});
   try {await require('../../../biz/payment_biz.js').pay(this.data.id);wx.showToast({title:'支付成功，已发布',icon:'none'});}
   catch(error){Ops.error(error);}
   finally{this.setData({busy:false});await this.load();}
  },
  bindReload() { return this.load(); },
- bindBackOrders() { wx.switchTab({ url: '/projects/crun/pages/order/index/order_index' }); },
+ bindBackOrders() { if (typeof wx.setStorageSync === 'function') wx.setStorageSync('crun-order-tab', 0); wx.switchTab({ url: '/projects/crun/pages/order/index/order_index' }); },
  bindServiceHelpTap() { require('../../../biz/customer_service_biz.js').openCustomerService(this.data.id); },
  bindCopyOrderTap() { const mail = this.data.mail; if (mail) wx.setClipboardData({ data: String(mail.MAIL_ID || mail._id) }); },
  bindNoticeTap() { if(this.data.mail && (this.data.mail.MAIL_PAYMENT_MODE === 'wechat' || this.data.mail.MAIL_PAYMENT_MODE === 'adapay')) return wx.showModal({title:'微信支付说明',content:require('../../../biz/payment_biz.js').PAY_NOTICE,showCancel:false}); wx.showModal({ title: '结算核对说明', content: '本单结算方式待核对，请通过「我的 · 意见反馈」核对支付与退款记录，勿重复向对方转账。', showCancel: false, confirmText: '我知道了' }); },
@@ -159,17 +190,24 @@ Page({
   const ui = this.data.detailUI;
   if (!ui || !ui.participant || this.data.busy || this.data.loading || this.data.error) return;
   const choices = [];
+  if (ui.canModifyInfo) choices.push({ label: '修改订单信息', action: 'modify' });
   if (ui.canResolveException) choices.push({ label: '处理异常订单', action: 'resolve_exception' });
   if (ui.canException) choices.push({ label: '订单异常', action: 'exception' });
-  if (ui.canCancel) choices.push({ label: '取消订单', action: 'cancel' });
+  if (ui.canRelease) choices.push({ label: this.data.mail && this.data.mail.myaccept ? '释放订单（个人原因）' : '释放订单（重新上架）', action: 'release_reason' });
+  if (ui.canCancel) choices.push({ label: this.data.mail && this.data.mail.myaccept ? '取消订单（面单不符/联系不上）' : '取消订单', action: 'cancel' });
   if (this.data.config && this.data.config.templateId) choices.push({ label: '订阅订单提醒', action: 'subscribe' });
   if (!choices.length) return;
   wx.showActionSheet({ itemList: choices.map(x => x.label), success: result => {
    if (this.data.busy || this.data.loading || this.data.error) return;
    const item = choices[result.tapIndex]; if (!item) return;
-   if (item.action === 'resolve_exception') this.bindResolveExceptionTap();
+   if (item.action === 'modify') wx.navigateTo({ url: '../add/mail_add?id=' + encodeURIComponent(this.data.id) + '&mode=modify' });
+   else if (item.action === 'resolve_exception') this.bindResolveExceptionTap();
    else if (item.action === 'exception') this.bindPanel({ currentTarget: { dataset: { action: 'exception' } } });
-   else if (item.action === 'cancel') this.bindConfirm({ currentTarget: { dataset: { action: 'cancel' } } });
+   else if (item.action === 'release_reason') this.bindPanel({ currentTarget: { dataset: { action: 'release_reason' } } });
+   else if (item.action === 'cancel') {
+    if (ui.cancelRequiresReason) this.bindPanel({ currentTarget: { dataset: { action: 'cancel_reason' } } });
+    else this.bindConfirm({ currentTarget: { dataset: { action: 'cancel' } } });
+   }
    else if (item.action === 'subscribe') this.bindSubscription();
    else this.bindFeedbackTap();
   } });
@@ -207,18 +245,26 @@ Page({
   const allowed = action === 'pickup' && ui && ui.primary === 'pickup'
    || action === 'deliver' && ui && ui.primary === 'deliver'
    || action === 'update_proof' && ui && ui.canUpdateProof
-   || action === 'exception' && ui && ui.canException;
+   || action === 'exception' && ui && ui.canException
+   || action === 'cancel_reason' && ui && ui.canCancel && ui.cancelRequiresReason
+   || action === 'release_reason' && ui && ui.canRelease
+   || action === 'overdue_reason' && ui && ui.canExplainOverdue;
   if (!ui || this.data.busy || this.data.loading || this.data.error || !allowed) return;
   const proof = action === 'update_proof' && this.data.mail && this.data.mail.MAIL_DELIVERY_PROOF;
   const images = proof && Array.isArray(proof.images) ? proof.images.slice() : [];
   const previews = proof && this.data.mail.MAIL_MEDIA && this.data.mail.MAIL_MEDIA.proof || [];
   const proofVideo = proof && this.data.mail.MAIL_MEDIA && this.data.mail.MAIL_MEDIA.proofVideo && this.data.mail.MAIL_MEDIA.proofVideo[0] || '';
+  const isDeliverOverdue = action === 'deliver' && !!(this.data.mail && this.data.mail.MAIL_DUE_TIME > 0 && Date.now() > Number(this.data.mail.MAIL_DUE_TIME));
+  const savedOverdueReason = this.data.mail && this.data.mail.MAIL_OVERDUE_DELIVERY && this.data.mail.MAIL_OVERDUE_DELIVERY.reason || '';
   this.setData({ panel: action, note: proof && proof.note || '', images, imagePreviews: Object.fromEntries(images.map((id, index) => [id, previews[index] || ''])),
-   video: proof && proof.video || '', videoPreview: proofVideo, deliveryMode: proof && proof.mode === 'face' ? 'face' : 'place', reasonIndex: 0 });
+   video: proof && proof.video || '', videoPreview: proofVideo, deliveryMode: proof && proof.mode === 'face' ? 'face' : 'place', reasonIndex: 0, overdueReason: (isDeliverOverdue || action === 'overdue_reason') ? savedOverdueReason : '', isDeliverOverdue });
  },
  bindStopProp() {},
- bindClosePanel() { if (!this.data.busy) this.setData({ panel: '', video: '', videoPreview: '' }); },
+ bindClosePanel() { if (!this.data.busy) this.setData({ panel: '', video: '', videoPreview: '', overdueReason: '', isDeliverOverdue: false }); },
  bindNote(e) { if (!this.data.busy) this.setData({ note: e.detail.value }); },
+ bindOverdueReasonInput(e) { if (!this.data.busy) this.setData({ overdueReason: e.detail.value }); },
+ bindOverdueChip(e) { if (!this.data.busy) this.setData({ overdueReason: e.currentTarget.dataset.reason }); },
+ bindReasonChip(e) { if (!this.data.busy) this.setData({ note: e.currentTarget.dataset.reason }); },
  bindReason(e) { if (!this.data.busy) this.setData({ reasonIndex: Number(e.detail.value) }); },
  // 两种送达方式：放置指定位置需要凭证照片，当面交付由发布人确认收货。
  bindDeliveryMode(e) { if (this.data.busy) return; const mode = e.currentTarget.dataset.mode === 'face' ? 'face' : 'place'; this.setData({ deliveryMode: mode }); },
@@ -320,9 +366,19 @@ Page({
  // 放置指定位置必须有说明与凭证；当面交付由发布人确认收货，凭证与说明都可以留空。
  // 凭证为照片与视频二选一，二者有其一即可提交。
  const needsProof = this.data.panel === 'pickup' || deliveryPanel && placeProof;
- const needsNote = this.data.panel === 'exception' || deliveryPanel && placeProof;
+ const needsNote = ['exception', 'cancel_reason', 'release_reason'].includes(this.data.panel) || deliveryPanel && placeProof;
  const hasProof = this.data.images.length > 0 || !!this.data.video;
- if (needsNote && !this.data.note.trim()) { Ops.error(new Error('请填写送达位置与物品情况')); return; }
+ if (needsNote && !this.data.note.trim()) {
+  const msg = this.data.panel === 'cancel_reason' ? '请填写取消原因' : this.data.panel === 'release_reason' ? '请填写释放理由' : '请填写送达位置与物品情况';
+  Ops.error(new Error(msg)); return;
+ }
+ if (this.data.panel === 'overdue_reason') {
+  if (!String(this.data.overdueReason || '').trim()) { Ops.error(new Error('请填写超时理由')); return; }
+  await this.perform('overdue_reason'); return;
+ }
+ if (this.data.panel === 'deliver' && this.data.isDeliverOverdue && !String(this.data.overdueReason || '').trim()) {
+  Ops.error(new Error('订单已超时，请填写超时送达理由')); return;
+ }
  if (needsProof && !hasProof) { Ops.error(new Error(this.data.panel === 'pickup' ? '取件请上传至少1张凭证照片或1段视频' : '请至少上传1张凭证照片或1段视频，或改为当面交付')); return; }
   // 快递代取：手动确认包裹大小与价格后才提交取件凭证。
   if (this.data.panel === 'pickup' && this.data.detailUI && this.data.detailUI.serviceType === 'take') return this._startPickupGate();
@@ -359,12 +415,46 @@ Page({
   await this._priceCommand('mail/price_propose', { id: this.data.id, price, reason }, '已发送给发布人', () => this.setData({ priceSheet: false }));
  },
  async bindPriceRespond(e) {
-  const decision = e.currentTarget.dataset.decision, ui = this.data.detailUI;
-  if (!['agree', 'reject'].includes(decision) || !ui || !ui.priceAdjust || !ui.priceAdjust.canRespond || this.data.busy) return;
-  const content = decision === 'agree' ? '同意后本单费用将由 ¥' + ui.priceAdjust.from + ' 调整为 ¥' + ui.priceAdjust.to + '，确定同意吗？' : '拒绝后本单仍按 ¥' + ui.priceAdjust.from + ' 计费，确定拒绝吗？';
+  const decision = e.currentTarget.dataset.decision, ui = this.data.detailUI, mail = this.data.mail;
+  const canDo = ui && ui.priceAdjust && (ui.priceAdjust.canRespond || decision === 'reject' && ui.priceAdjust.canCancelSupplement);
+  if (!['agree', 'reject'].includes(decision) || !canDo || this.data.busy) return;
+  const isAdapay = mail && mail.MAIL_PAYMENT_MODE === 'adapay';
+  const content = decision === 'agree'
+   ? (isAdapay ? '同意后需另付一笔补差价 ¥' + ui.priceAdjust.delta + '（两笔合并显示在本单），确定同意并支付吗？' : '同意后本单费用将由 ¥' + ui.priceAdjust.from + ' 调整为 ¥' + ui.priceAdjust.to + '，确定同意吗？')
+   : '拒绝后本单仍按 ¥' + ui.priceAdjust.from + ' 计费，确定拒绝吗？';
   const result = await new Promise(resolve => wx.showModal({ title: decision === 'agree' ? '同意调价' : '拒绝调价', content, success: resolve, fail: () => resolve({ confirm: false }) }));
   if (!result.confirm || !this._visible) return;
-  await this._priceCommand('mail/price_respond', { id: this.data.id, decision }, decision === 'agree' ? '已同意调价' : '已拒绝调价');
+  if (this._performing) return;
+  this._performing = true; this.setData({ busy: true });
+  try {
+   if (!await PassportBiz.loginMustCancelWin(this)) return;
+   const res = await Ops.command('mail/price_respond', { id: this.data.id, decision });
+   invalidateOrderLists();
+   if (decision === 'agree' && isAdapay && res && res.requiresPayment) {
+    try {
+     await require('../../../biz/payment_biz.js').paySupplement(this.data.id, res.payNo || '');
+     if (this._visible) wx.showToast({ title: '补差价支付成功' });
+    } catch (payErr) {
+     if (this._visible) Ops.error(payErr);
+    }
+    if (this._visible) await this.load();
+    return;
+   }
+   if (this._visible) { await this.load(); wx.showToast({ title: decision === 'agree' ? '已同意调价' : '已拒绝调价' }); }
+  } catch (err) { if (this._visible) { Ops.error(err); await this.load(); } }
+  finally { this._performing = false; if (this._visible) this.setData({ busy: false }); else this.data.busy = false; }
+ },
+ async bindPaySupplementTap() {
+  const ui = this.data.detailUI;
+  if (!ui || !ui.priceAdjust || !ui.priceAdjust.canPaySupplement || this.data.busy || this._performing) return;
+  this._performing = true; this.setData({ busy: true });
+  try {
+   if (!await PassportBiz.loginMustCancelWin(this)) return;
+   await require('../../../biz/payment_biz.js').paySupplement(this.data.id, ui.priceAdjust.payNo || '');
+   invalidateOrderLists();
+   if (this._visible) { await this.load(); wx.showToast({ title: '补差价支付成功' }); }
+  } catch (err) { if (this._visible) { Ops.error(err); await this.load(); } }
+  finally { this._performing = false; if (this._visible) this.setData({ busy: false }); else this.data.busy = false; }
  },
  async _priceCommand(route, params, toast, done) {
   if (this._performing) return;
@@ -377,10 +467,26 @@ Page({
   } catch (e) { if (this._visible) { Ops.error(e); await this.load(); } }
   finally { this._performing = false; if (this._visible) this.setData({ busy: false }); else this.data.busy = false; }
  },
+ async bindModifyRespond(e) {
+  const decision = e.currentTarget.dataset.decision, ui = this.data.detailUI;
+  if (!['agree', 'reject'].includes(decision) || !ui || !ui.modifyRequest || !ui.modifyRequest.canRespond || this.data.busy) return;
+  const agree = decision === 'agree';
+  const content = agree
+   ? '同意后将按新取件地址继续配送，确定同意吗？'
+   : '不同意跨驿站改址将自动释放本单回到待接单状态，并释放你的接单名额。确定不接并释放吗？';
+  const result = await new Promise(resolve => wx.showModal({ title: agree ? '同意修改取件地址' : '不同意并释放订单', content, success: resolve, fail: () => resolve({ confirm: false }) }));
+  if (!result.confirm || !this._visible) return;
+  await this._priceCommand('mail/modify_respond', { id: this.data.id, decision }, agree ? '已同意修改地址' : '已释放订单');
+ },
  async perform(action) {
   const ui = this.data.detailUI;
   if (this.data.busy || this.data.loading || this.data.error || !this.data.mail || !ui || this._performing) return;
-  const allowed = ['pickup', 'deliver', 'confirm'].includes(action) && ui.primary === action || action === 'update_proof' && this._visible && ui.canUpdateProof || action === 'exception' && ui.canException || action === 'cancel' && ui.canCancel;
+  const allowed = ['pickup', 'deliver', 'confirm'].includes(action) && ui.primary === action
+   || action === 'update_proof' && this._visible && ui.canUpdateProof
+   || action === 'exception' && ui.canException
+   || (action === 'cancel' || action === 'cancel_reason') && ui.canCancel
+   || action === 'release_reason' && ui.canRelease
+   || action === 'overdue_reason' && ui.canExplainOverdue;
   if (!allowed) return;
   // Acquire the lock before awaiting login; repeated taps must not create parallel uploads.
   this._performing = true;
@@ -388,6 +494,8 @@ Page({
   try {
    if (!await PassportBiz.loginMustCancelWin(this)) return;
    const params = { id: this.data.id };
+   if (action === 'cancel_reason' || action === 'release_reason') params.note = this.data.note.trim();
+   if (action === 'overdue_reason') params.reason = String(this.data.overdueReason || '').trim();
    if (action === 'pickup') {
     params.note = this.data.note.trim();
     params.images = await Ops.upload(this.data.images);
@@ -400,12 +508,13 @@ Page({
     else {
      params.mode = this.data.deliveryMode === 'face' ? 'face' : 'place';
      params.videos = await Ops.uploadVideo(this.data.video ? [this.data.video] : []);
+     if (action === 'deliver' && this.data.isDeliverOverdue) params.overdueReason = String(this.data.overdueReason || '').trim();
     }
    }
-   const route = { pickup: 'mail/pickup', deliver: 'mail/deliver', update_proof: 'mail/update_proof', exception: 'mail/exception', confirm: 'mail/finish', cancel: 'mail/cancel' }[action];
+   const route = { pickup: 'mail/pickup', deliver: 'mail/deliver', update_proof: 'mail/update_proof', exception: 'mail/exception', confirm: 'mail/finish', cancel: 'mail/cancel', cancel_reason: 'mail/cancel', release_reason: 'mail/release', overdue_reason: 'mail/overdue_reason' }[action];
    await Ops.command(route, params);
    invalidateOrderLists();
-   if (this._visible) { this.setData({ panel: '' }); await this.load(); wx.showToast({ title: action === 'update_proof' ? '凭证已更新' : '操作成功' }); }
+   if (this._visible) { this.setData({ panel: '' }); await this.load(); wx.showToast({ title: action === 'update_proof' ? '凭证已更新' : action === 'release_reason' ? '订单已释放' : action === 'overdue_reason' ? '已提交超时说明并通知发布者' : '操作成功' }); }
   } catch (e) { if (this._visible) { Ops.error(e); await this.load(); } }
   finally { this._performing = false; if (this._visible) this.setData({ busy: false }); else this.data.busy = false; }
  }

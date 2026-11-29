@@ -1,6 +1,6 @@
-:host { display:block; width:100%; }
-.endtime-trigger { display:flex; align-items:center; justify-content:space-between; min-height:88rpx; padding:12rpx 22rpx; box-sizing:border-box; color:#397bc8; background:#f1f6fe; border-radius:14rpx; font-size:28rpx; }
-.endtime-arrow { margin-left:20rpx; font-size:40rpx; line-height:1; }
+:host { display:inline-block; }
+.endtime-trigger { display:inline-flex; align-items:center; justify-content:space-between; min-height:68rpx; padding:8rpx 20rpx; gap:10rpx; box-sizing:border-box; color:#397bc8; background:#f1f6fe; border-radius:14rpx; font-size:26rpx; font-weight:500; }
+.endtime-arrow { font-size:34rpx; line-height:1; }
 .endtime-disabled { opacity:.55; }
 .endtime-mask { position:fixed; top:0; bottom:0; left:0; right:0; z-index:21000; display:flex; align-items:flex-end; background:rgba(25,42,66,.45); }
 .endtime-sheet { width:100%; height:auto; max-height:92vh; display:flex; flex-direction:column; box-sizing:border-box; padding:24rpx 28rpx calc(20rpx + env(safe-area-inset-bottom)); border-radius:30rpx 30rpx 0 0; background:#fff; color:#24344c; }
@@ -10,7 +10,10 @@
 .endtime-title { font-size:32rpx; font-weight:600; }
 .endtime-note { margin-top:6rpx; color:#8190a5; font-size:24rpx; }
 .endtime-sheet .endtime-close { width:76rpx; height:76rpx; flex-shrink:0; margin:-14rpx -10rpx 0 10rpx; color:#8190a5; font-size:44rpx; background:transparent; }
-.endtime-body { flex:0 1 auto; height:450rpx; min-height:0; padding-bottom:6rpx; }
+.endtime-body { flex:0 1 auto; height:540rpx; min-height:0; padding-bottom:6rpx; }
+.endtime-presets { display:flex; flex-wrap:wrap; gap:12rpx; margin-bottom:8rpx; }
+.endtime-preset { padding:10rpx 22rpx; border-radius:999rpx; border:1rpx solid #dde5f0; background:#f6f9fd; color:#536882; font-size:24rpx; line-height:1.4; }
+.endtime-preset-active { border-color:#397bc8; background:#edf4ff; color:#2b63a8; font-weight:600; }
 .endtime-label { display:flex; justify-content:space-between; margin:24rpx 0 16rpx; font-size:27rpx; font-weight:600; }
 .endtime-label .endtime-text { font-size:24rpx; color:#397bc8; font-weight:400; }
 .endtime-dates { width:100%; white-space:nowrap; }

@@ -1,1 +1,2 @@
 <include src="./review_list.wxml" />
+<message-popup />

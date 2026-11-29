@@ -1,0 +1,289 @@
+.mp-wrap {
+  position: fixed;
+  left: 24rpx;
+  right: 24rpx;
+  top: 18rpx;
+  z-index: 950;
+  pointer-events: none;
+}
+
+.mp-stack {
+  position: relative;
+}
+
+.mp-stack-1 {
+  padding-bottom: 10rpx;
+}
+
+.mp-stack-2 {
+  padding-bottom: 18rpx;
+}
+
+.mp-stack-layer {
+  position: absolute;
+  bottom: 0;
+  height: 44rpx;
+  border-radius: 18rpx;
+  background: #f8fafc;
+  box-shadow: 0 8rpx 20rpx rgba(25, 58, 102, 0.1);
+}
+
+.mp-stack-layer-1 {
+  left: 14rpx;
+  right: 14rpx;
+  bottom: 6rpx;
+  background: #f1f5f9;
+  z-index: 1;
+}
+
+.mp-stack-2 .mp-stack-layer-1 {
+  bottom: 10rpx;
+}
+
+.mp-stack-layer-2 {
+  left: 28rpx;
+  right: 28rpx;
+  bottom: 2rpx;
+  background: #e2e8f0;
+  z-index: 0;
+}
+
+.mp-card {
+  position: relative;
+  z-index: 2;
+  pointer-events: auto;
+  background: #ffffff;
+  border-radius: 20rpx;
+  border-left: 8rpx solid #397bc8;
+  box-shadow: 0 12rpx 34rpx rgba(25, 58, 102, 0.16), 0 2rpx 8rpx rgba(15, 23, 42, 0.06);
+  padding: 20rpx 24rpx 18rpx;
+  transition: transform 0.16s ease, opacity 0.16s ease;
+}
+
+.mp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10rpx;
+}
+
+.mp-head-left {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.mp-tag {
+  font-size: 22rpx;
+  font-weight: 600;
+  color: #2f6db8;
+  background: #edf4ff;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+}
+
+.mp-more {
+  font-size: 22rpx;
+  color: #64748b;
+}
+
+.mp-head-actions,
+.mp-foot-right {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.mp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 6rpx 18rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.mp-btn::after {
+  border: 0;
+}
+
+.mp-btn-view {
+  background: #eaf2ff;
+  color: #2f6db8;
+}
+
+.mp-btn-close {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.mp-btn-close-all {
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.mp-swipe-hint {
+  font-size: 21rpx;
+  color: #94a3b8;
+}
+
+.mp-body {
+  padding: 4rpx 0 8rpx;
+}
+
+.mp-body-hover {
+  opacity: 0.85;
+}
+
+.mp-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #1e293b;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-content {
+  margin-top: 6rpx;
+  font-size: 24rpx;
+  color: #475569;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.mp-foot {
+  margin-top: 10rpx;
+  padding-top: 10rpx;
+  border-top: 1rpx solid #f1f5f9;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 24rpx;
+}
+
+.mp-link {
+  color: #64748b;
+}
+
+.mp-detail {
+  color: #397bc8;
+  font-weight: 600;
+}
+
+.mp-overdue-mask {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 960;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32rpx;
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.mp-overdue-modal {
+  width: 100%;
+  background: #ffffff;
+  border-radius: 24rpx;
+  border-top: 8rpx solid #d97706;
+  padding: 28rpx;
+  box-shadow: 0 20rpx 48rpx rgba(15, 23, 42, 0.22);
+  box-sizing: border-box;
+}
+
+.mp-overdue-tag {
+  font-size: 22rpx;
+  font-weight: 600;
+  color: #b45309;
+  background: #fffbeb;
+  border: 1rpx solid #fde68a;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+}
+
+.mp-overdue-title {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #1e293b;
+  line-height: 1.4;
+}
+
+.mp-overdue-desc {
+  margin-top: 10rpx;
+  font-size: 25rpx;
+  color: #475569;
+  line-height: 1.5;
+}
+
+.mp-overdue-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-top: 20rpx;
+}
+
+.mp-overdue-chip {
+  font-size: 23rpx;
+  color: #475569;
+  background: #f8fafc;
+  border: 1rpx solid #e2e8f0;
+  padding: 8rpx 18rpx;
+  border-radius: 999rpx;
+}
+
+.mp-overdue-chip-active {
+  color: #b45309;
+  background: #fffbeb;
+  border-color: #f59e0b;
+  font-weight: 600;
+}
+
+.mp-overdue-input {
+  width: 100%;
+  height: 168rpx;
+  margin-top: 18rpx;
+  padding: 20rpx;
+  box-sizing: border-box;
+  border-radius: 16rpx;
+  background: #f8fafc;
+  color: #1e293b;
+  font-size: 26rpx;
+  line-height: 1.5;
+}
+
+.mp-overdue-actions {
+  display: flex;
+  gap: 18rpx;
+  margin-top: 22rpx;
+}
+
+.mp-overdue-btn {
+  flex: 1;
+  margin: 0;
+  padding: 18rpx 20rpx;
+  border-radius: 16rpx;
+  font-size: 27rpx;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.mp-overdue-btn-sub {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.mp-overdue-btn-main {
+  background: #d97706;
+  color: #ffffff;
+}

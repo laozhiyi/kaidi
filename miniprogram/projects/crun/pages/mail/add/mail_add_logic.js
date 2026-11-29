@@ -77,7 +77,9 @@ module.exports = {
 		sizeGuideItem: null,
 	expectLead: 0,
 	endAtInput: '',
-	config:null,campuses:[],campus:'',configError:false,loadError:'',pageLoading:false,submitting:false,hasPendingSubmission:false,
+	payConfirmVisible: false,
+	payConfirmSummary: null,
+	config:null,campuses:[],campus:'',configError:false,loadError:'',pageLoading:false,submitting:false,hasPendingSubmission:false,lockPricing:false,modifyMode:false,modifyStatus:0,lockPickup:false,modifyCrossStation:false,
 		proofImages: [], proofPreview:{}, packageItems: [], profileContacts: [], profileAddresses: [], contactPickerVisible: false, addressPickerVisible: false,
 		mailValues: {
 			code: '',
@@ -92,6 +94,19 @@ module.exports = {
 		profileAddressIndex: -1, profileContactIndex: -1,
 	},
 
+	_defaultEndAt: function (now = Date.now(), preset = '2h') {
+		const minute = Deadline.MINUTE;
+		let target = now + 120 * minute;
+		if (preset === '30m') target = now + 30 * minute;
+		else if (preset === '1h') target = now + 60 * minute;
+		else if (preset === 'tonight') {
+			const today = Deadline.format(now).slice(0, 10);
+			const night = Date.parse(today + 'T22:00:00+08:00');
+			target = night > now + 10 * minute ? night : night + 86400000;
+		}
+		target = Math.ceil(target / minute) * minute;
+		return Deadline.format(target);
+	},
 	/** 代取/代送初始 0 件由用户自选；代买没有件数选择器，内部固定 1 件用于承载购买地点与跑腿费。 */
 	_initialCount: function (serviceType) {
 		return serviceType === 'buy' ? 1 : 0;
@@ -103,11 +118,12 @@ module.exports = {
 
 		// 编辑模式：带上 id 参数时，从云端拉取原订单回填表单
 		const editId = (options && options.id) || '';
+		const modifyMode = !!(options && options.mode === 'modify');
 		const serviceType = options && SERVICE_NAMES[options.service] ? options.service : 'take';
 		// 代取/代送的包裹由用户自选，初始 0 件；代买没有件数选择器，固定按 1 件内部计费。
 		const initialCount = this._initialCount(serviceType);
 		const initialTypes = this.data.packageTypes.map((x, i) => ({ ...x, count: i === 0 ? initialCount : 0 }));
-		this.setData({ editId, serviceType, serviceName: SERVICE_NAMES[serviceType], serviceForm:Plugins.get(serviceType).form,
+		this.setData({ editId, modifyMode, serviceType, serviceName: SERVICE_NAMES[serviceType], serviceForm:Plugins.get(serviceType).form,
 			packageTypes: initialTypes, totalCount: initialCount, totalFee: initialCount ? initialTypes[0].price : '0.00' });
 
 		const formData = MailBiz.initFormData();
@@ -151,11 +167,12 @@ module.exports = {
 
 		this.setData(Object.assign(formData, {
 			isLoad: false,
-			formEnd: Deadline.rangeText(Deadline.defaultRange()),
+			formEnd: '',
+			endAtInput: this._defaultEndAt(Date.now(), '2h'),
 		}));
 
 		// 动态设置导航栏标题
-		if (!options || !options.embedded) wx.setNavigationBarTitle({ title: (editId ? '编辑' : '发布') + this.data.serviceName });
+		if (!options || !options.embedded) wx.setNavigationBarTitle({ title: modifyMode ? '修改订单信息' : (editId ? '编辑' : '发布') + this.data.serviceName });
 
 		this._formReady = true;
 		this._refreshPendingSubmission();
@@ -207,8 +224,8 @@ module.exports = {
     campus: config.campuses.includes(preferredCampus) ? preferredCampus : config.campuses[0],
     campusIndex: Math.max(0, config.campuses.indexOf(preferredCampus)),
     expectLead: this._expectLead(config, this.data.urgent) });
-   if (!this.data.editId && !this._endEdited && !this._defaultDeadlineConfigured) {
-    this.setData({ formEnd: Deadline.rangeText(Deadline.defaultRange(Date.now(), this.data.expectLead)) });
+   if (!this.data.editId && !this._endAtEdited && !this._defaultDeadlineConfigured) {
+    this.setData({ endAtInput: this._defaultEndAt(Date.now(), '2h') });
    }
    this._defaultDeadlineConfigured = true;
    if (this.data.mailValues) {
@@ -267,9 +284,9 @@ module.exports = {
    else this.setData({ packagePickupNumber: index + 1 });
   }
  },
- _refreshFee(){const reference=this.data.packageTypes.reduce((sum,x,i)=>sum+x.count*this._prices[i],0);const total=this.data.packageItems.length ? this.data.packageItems.reduce((sum,x)=>sum+(Number(x.price)||0),0) : reference;const referencePrice=reference.toFixed(2);this.setData({totalFee:total.toFixed(2),payTotal:((Math.round(total*100)+(this.data.serviceType==='take'&&this.data.upstairs?Math.round((Number(this.data.tip)||0)*100):0))/100).toFixed(2),referencePrice});this._setFormVal('price',total.toFixed(2));},
- bindPackageItemInput(e){const index=Number(e.currentTarget.dataset.index);Guide.clear(this, this.data.serviceType === 'buy' ? 'purchase' : 'parcel-' + (this.data.packageItems[index] || {}).id);const mark=e.currentTarget.dataset.mark;const value=mark==='price'?feeInput(e.detail.value):e.detail.value;let items=this.data.packageItems.map((item,i)=>i===index?{...item,[mark]:value}:item); if(mark==='code' && String(e.detail.value || '').trim() && items[index] && items[index].images && items[index].images.length){ items[index]=Object.assign({},items[index],{images:[],imagePreviews:[]}); } this.setData({packageItems:items});this._setFormVal('packages',items);if(mark==='price'){this._refreshFee();return value;}},
- bindPackagePriceBlur(e){const index=Number(e.currentTarget.dataset.index);const item=this.data.packageItems[index];if(!item)return;const value=feeComplete(e.detail.value,item.referencePrice);if(value===item.price)return value;const items=this.data.packageItems.map((x,i)=>i===index?{...x,price:value}:x);this.setData({packageItems:items});this._setFormVal('packages',items);this._refreshFee();return value;},
+ _refreshFee(){const reference=this.data.packageTypes.reduce((sum,x,i)=>sum+x.count*this._prices[i],0);const total=this.data.packageItems.length ? this.data.packageItems.reduce((sum,x)=>sum+(Number(x.price)||0),0) : reference;const referencePrice=reference.toFixed(2);this.setData({totalFee:total.toFixed(2),payTotal:((Math.round(total*100)+(this.data.serviceType==='take'&&this.data.upstairs?Math.round((Number(this.data.tip)||0)*100):0)+(Number(this._paidSupplementCents)||0))/100).toFixed(2),referencePrice});this._setFormVal('price',total.toFixed(2));},
+ bindPackageItemInput(e){const index=Number(e.currentTarget.dataset.index);const mark=e.currentTarget.dataset.mark;if(mark==='price'&&this.data.lockPricing)return;if(mark==='pickupPoint'&&this.data.lockPickup)return;Guide.clear(this, this.data.serviceType === 'buy' ? 'purchase' : 'parcel-' + (this.data.packageItems[index] || {}).id);const value=mark==='price'?feeInput(e.detail.value):e.detail.value;let items=this.data.packageItems.map((item,i)=>i===index?{...item,[mark]:value}:item); if(mark==='code' && String(e.detail.value || '').trim() && items[index] && items[index].images && items[index].images.length){ items[index]=Object.assign({},items[index],{images:[],imagePreviews:[]}); } this.setData({packageItems:items});this._setFormVal('packages',items);if(mark==='pickupPoint')this._refreshModifyCross();if(mark==='price'){this._refreshFee();return value;}},
+ bindPackagePriceBlur(e){if(this.data.lockPricing)return;const index=Number(e.currentTarget.dataset.index);const item=this.data.packageItems[index];if(!item)return;const value=feeComplete(e.detail.value,item.referencePrice);if(value===item.price)return value;const items=this.data.packageItems.map((x,i)=>i===index?{...x,price:value}:x);this.setData({packageItems:items});this._setFormVal('packages',items);this._refreshFee();return value;},
  bindCustomPrice(e){const value=String(e.detail.value||'').replace(/[^0-9.]/g,'');this.setData({customPrice:value});this._setFormVal('price',value);},
 
  /** 编辑模式：拉取原订单数据回填 */
@@ -283,11 +300,18 @@ module.exports = {
 				throw new Error('订单不存在或已删除');
 			}
 
-			if (!mail.mypost || mail.MAIL_STATUS !== 0) throw new Error('该订单不可编辑，请返回订单详情');
+			if (!mail.mypost || ![0, 1, 4].includes(mail.MAIL_STATUS)) throw new Error('该订单不可编辑，请返回订单详情');
+			const modifyMode = [1, 4].includes(mail.MAIL_STATUS);
+			if (modifyMode && mail.MAIL_MODIFY_REQUEST && mail.MAIL_MODIFY_REQUEST.status === 'pending') {
+				throw new Error('已有待骑手确认的跨驿站改址申请，请等待骑手处理或返回订单详情');
+			}
+			const modifyStatus = modifyMode ? mail.MAIL_STATUS : 0;
+			const lockPickup = modifyStatus === 4;
+			const lockPricing = modifyMode || mail.MAIL_PAYMENT_MODE !== 'offline';
 			const obj = mail.MAIL_OBJ || {};
 			const serviceType = SERVICE_NAMES[obj.serviceType] ? obj.serviceType : 'take';
 			this.setData({ serviceType, serviceName: SERVICE_NAMES[serviceType], serviceForm:Plugins.get(serviceType).form });
-			if (!this.data.embedded) wx.setNavigationBarTitle({ title: '编辑' + SERVICE_NAMES[serviceType] });
+			if (!this.data.embedded) wx.setNavigationBarTitle({ title: modifyMode ? '修改订单信息' : '编辑' + SERVICE_NAMES[serviceType] });
 			const address2 = Address.orderAddress(mail);
 			this.setData({campus:obj.campus||this.data.campus,campusIndex:Math.max(0,this.data.campuses.indexOf(obj.campus||this.data.campus))});
 			const storedForms = Array.isArray(mail.MAIL_FORMS) ? mail.MAIL_FORMS : [];
@@ -361,19 +385,28 @@ module.exports = {
 				desc: String(obj.desc || ''),
 			};
 
-			// 回填：期待送达时间（老订单只存了接单截止，回落展示）
-			const formEnd = mail.expect2 || mail.MAIL_EXPECT_TIME || mail.end2 || mail.MAIL_END_TIME || obj.end || '';
+			// 回填：接单截止时间
+			const endAtInput = mail.end2 || (Number(mail.MAIL_END_TIME) > 0 ? Deadline.format(Number(mail.MAIL_END_TIME)) : this._defaultEndAt());
+			const formEnd = '';
 
 			// 回填：分类
 			const formCateId = String(mail.MAIL_CATE_ID || this.data.formCateId || '');
 
-			// 总价 = 件数档位价求和（数据库里存的 price 是发布人定价，保留）
+			// 总价 = 件数档位价求和（若有补差价则原单金额按基础费用核对，展示合计含已付补差价）
 			const tip = serviceTypeTip(obj);
-			const payTotal = String(obj.price != null ? obj.price : findFormVal('price', '2.00'));
+			this._paidSupplementCents = Array.isArray(mail.MAIL_SUPPLEMENT_PAYMENTS)
+				? mail.MAIL_SUPPLEMENT_PAYMENTS.filter(x => x && ['paid', 'settled'].includes(x.status)).reduce((sum, x) => sum + Number(x.amount || 0), 0)
+				: 0;
+			const baseYuan = lockPricing && Number(mail.MAIL_BASE_FEE) > 0 ? Number(mail.MAIL_BASE_FEE) / 100 : Number(obj.price != null ? obj.price : findFormVal('price', '2.00'));
+			const payTotal = String(Number.isFinite(baseYuan) ? baseYuan : findFormVal('price', '2.00'));
 			const totalFee = tip ? ((Math.round(Number(payTotal) * 100) - Math.round(tip * 100)) / 100).toFixed(2) : payTotal;
 			const totalCount = (small + medium + large) || 1;
 			// Older orders stored one pickup point for the whole order; migrate it into each parcel when editing.
 			const legacyPickup = String(obj.address1 || findFormVal('address1', ''));
+			this._modifyHasPackages = storedPackages.length > 0;
+			this._modifyOldPoints = storedPackages.length
+				? storedPackages.map(item => String(item && item.pickupPoint || obj.address1 || '').trim()).filter(Boolean)
+				: [legacyPickup.trim()].filter(Boolean);
 			const packageItems = this._packageRows(Array.isArray(storedPackages) ? storedPackages : [], packageTypes)
 				.map((item, index) => {
 					const legacy = !storedPackages.length && index === 0;
@@ -392,6 +425,7 @@ module.exports = {
 				proofImages,
     proofPreview,
 				formEnd,
+				endAtInput,
 				formCateId,
 				totalCount,
 				totalFee,
@@ -404,6 +438,11 @@ module.exports = {
 				payTotal: Number(payTotal).toFixed(2),
                 customPrice: totalFee,
 				moreRequirements: !!obj.desc,
+				lockPricing,
+				modifyMode,
+				modifyStatus,
+				lockPickup,
+				modifyCrossStation: false,
 			}, () => {
 				// form-show 没有对 forms 属性做自动重载；编辑模式下显式刷新，避免提交时仍使用默认值。
 				const form = this.selectComponent('#cmpt-form');
@@ -455,6 +494,7 @@ module.exports = {
 	},
 
 	bindPackageTap: function (e) {
+		if (this.data.lockPricing) return;
 		const index = Number(e.currentTarget.dataset.index);
 		const step = Number(e.currentTarget.dataset.step);
 		const packages = this.data.packageTypes.slice();
@@ -699,6 +739,7 @@ module.exports = {
 
 	// 上楼费由发布人自定义：仅在需要送上楼时填写，0~20 元，最多两位小数；不合法时不计入合计并提示。
 	bindTipInput: function (e) {
+		if (this.data.lockPricing) return;
 		Guide.clear(this, 'tip');
 		const tipInput = String(e.detail.value || '').trim();
 		const valid = !tipInput || (/^\d{1,2}(\.\d{1,2})?$/.test(tipInput) && Number(tipInput) <= 20);
@@ -707,6 +748,7 @@ module.exports = {
 	},
 
 	bindUpstairsTap: function (e) {
+		if (this.data.lockPricing) return;
 		const upstairs = e.currentTarget.dataset.value === 'true';
 		// 不需要送上楼时上楼费必须为 0，避免残留金额被计入总价。
 		this.setData(upstairs ? { upstairs } : { upstairs, tip: 0, tipInput: '', tipError: '' });
@@ -721,12 +763,13 @@ module.exports = {
 	},
 
 	bindEndAtSelect: function (e) {
+		this._endAtEdited = true;
 		Guide.clear(this, 'deadline');
-		this.setData({ endAtInput: e.detail });
+		this.setData({ endAtInput: e.detail, formEndFocus: '' });
 	},
 
 	bindOpenPackagePickup(e) {
-  if (this.data.submitting) return;
+  if (this.data.submitting || this.data.lockPickup) return;
   const index = this.data.packageItems.findIndex(item => item.id === e.currentTarget.dataset.id);
   if (index < 0) return;
   if (wx.hideKeyboard) wx.hideKeyboard();
@@ -757,19 +800,32 @@ module.exports = {
   const items = this.data.packageItems.map((item, at) => at === index ? { ...item, pickupPoint } : item);
   Guide.clear(this, 'parcel-' + this.data.packagePickupId);
   this.setData({ packageItems: items }); this._setFormVal('packages', items);
+  this._refreshModifyCross();
   this.bindClosePackagePickup();
+ },
+ _refreshModifyCross() {
+  if (!this.data.modifyMode || this.data.modifyStatus !== 1) {
+   if (this.data.modifyCrossStation) this.setData({ modifyCrossStation: false });
+   return;
+  }
+  const nextPoints = (this.data.packageItems || []).map(item => String(item && item.pickupPoint || '').trim()).filter(Boolean);
+  const stations = Array.isArray(this.data.pickupStations) && this.data.pickupStations.length ? this.data.pickupStations : Address.PICKUP_STATIONS;
+  const cross = !!(Address && typeof Address.isCrossStationPickup === 'function' && Address.isCrossStationPickup(this._modifyOldPoints || [], nextPoints, stations));
+  if (cross !== this.data.modifyCrossStation) this.setData({ modifyCrossStation: cross });
  },
 
 	bindStopProp: function () {},
 	_refreshPendingSubmission() {
-		this.setData({ hasPendingSubmission: !!Ops.pendingCommand(this.data.editId ? 'mail/edit' : 'mail/insert', { id: this.data.editId || '' }) });
+		const route = this.data.modifyMode ? 'mail/modify' : this.data.editId ? 'mail/edit' : 'mail/insert';
+		this.setData({ hasPendingSubmission: !!Ops.pendingCommand(route, { id: this.data.editId || '' }) });
 	},
 	async bindRecoverSubmission() {
 		if (this._submitting) return;
 		this._submitting = true; this.setData({ submitting: true });
 		try {
 			if (!await PassportBiz.loginForPublish(this, 'cancel')) return;
-			const result = await Ops.recoverCommand(this.data.editId ? 'mail/edit' : 'mail/insert', { id: this.data.editId || '' });
+			const route = this.data.modifyMode ? 'mail/modify' : this.data.editId ? 'mail/edit' : 'mail/insert';
+			const result = await Ops.recoverCommand(route, { id: this.data.editId || '' });
 			this._refreshPendingSubmission();
 			if (result.state === 'committed') {
 				const id = result.result._id || result.result.id;
@@ -781,15 +837,18 @@ module.exports = {
 	},
 
 	resetAfterPublish: function () {
-		const end = Deadline.rangeText(Deadline.defaultRange(Date.now(), this.data.expectLead));
+		const endAtInput = this._defaultEndAt(Date.now(), '2h');
 		this._valuableAck = false;
 		this._endEdited = false;
+		this._endAtEdited = false;
+		this._payConfirmed = false;
+		this._paidSupplementCents = 0;
 		const old = this.data.mailValues || {};
 		const campus = this.data.campus || '';
 		const mailValues = { code: '', address2: old.address2 || '', poster: old.poster || '', tel: old.tel || '', tel2: '', desc: '' };
 		const initialCount = this._initialCount(this.data.serviceType);
 		const firstPrice = this.data.packageTypes && this.data.packageTypes[0] ? this.data.packageTypes[0].price : '2.00';
-		const values = { title: this.data.serviceName, num: String(initialCount), weight: '1', price: initialCount ? firstPrice : '0.00', code: '', img: [], address2: mailValues.address2, poster: mailValues.poster, tel: mailValues.tel, tel2: mailValues.tel2, desc: '', small: String(initialCount), medium: '0', large: '0', urgent: false, riderGender: 'any', upstairs: false, campus, formEnd: end, packages: [] };
+		const values = { title: this.data.serviceName, num: String(initialCount), weight: '1', price: initialCount ? firstPrice : '0.00', code: '', img: [], address2: mailValues.address2, poster: mailValues.poster, tel: mailValues.tel, tel2: mailValues.tel2, desc: '', small: String(initialCount), medium: '0', large: '0', urgent: false, riderGender: 'any', upstairs: false, campus, formEnd: '', packages: [] };
 		const resetValue = item => Object.prototype.hasOwnProperty.call(values, item.mark) ? values[item.mark] : (item.type === 'image' ? [] : item.type === 'switch' ? false : '');
 		// Reset the parent snapshot too: subsequent property updates must not restore the previous order.
 		this.setData({ formForms: (this.data.formForms || []).map(item => ({ ...item, val: resetValue(item) })) });
@@ -801,26 +860,38 @@ module.exports = {
 		this._profileEdited = {};
 		const packageTypes = (this.data.packageTypes || []).map((item, index) => Object.assign({}, item, { count: index === 0 ? initialCount : 0 }));
 		Guide.clear(this);
-		this.setData({ editId: '', mailId: '', formEnd: end, formEndFocus: '', endAtInput: '', mailValues, proofImages: [], proofPreview: {}, packageItems: [], packageTypes, totalCount: initialCount, totalFee: initialCount ? firstPrice : '0.00', urgent: false, riderGender: 'any', upstairs: false, tip: 0, tipInput: '', tipError: '', campus, campusIndex: Math.max(0, (this.data.campuses || []).indexOf(campus)) });
+		this.setData({ editId: '', mailId: '', lockPricing: false, formEnd: '', formEndFocus: '', endAtInput, payConfirmVisible: false, payConfirmSummary: null, mailValues, proofImages: [], proofPreview: {}, packageItems: [], packageTypes, totalCount: initialCount, totalFee: initialCount ? firstPrice : '0.00', urgent: false, riderGender: 'any', upstairs: false, tip: 0, tipInput: '', tipError: '', campus, campusIndex: Math.max(0, (this.data.campuses || []).indexOf(campus)) });
 		this._syncPackageItems([]);
 		this._setFormVal('title', this.data.serviceName);
 		this.bindClosePackagePickup();
 		this.bindCloseSizeGuide();
 		this._refreshFee();
 	},
-	_showMailList: function () { PublicBiz.removeCacheList('admin-mail-list');
+	_clearOrderCaches: function () {
+		PublicBiz.removeCacheList('admin-mail-list');
 		PublicBiz.removeCacheList('mail-list');
 		PublicBiz.removeCacheList('order-mail-take');
 		PublicBiz.removeCacheList('order-mail-posted');
 		PublicBiz.removeCacheList('order-mail-mine');
 		PublicBiz.removeCacheList('order-mail-done');
+	},
+	_showMailList: function () {
+		this._clearOrderCaches();
 		if (this.data.embedded) { this.triggerEvent('published', { id: this.data.mailId, service: this.data.serviceType }); return; }
-		// 跳到「我的订单详情」页，方便发布者继续查看
 		const mailId = this.data.mailId;
+		if (this.data.editId && typeof getCurrentPages === 'function' && typeof wx.navigateBack === 'function') {
+			const pages = getCurrentPages() || [];
+			const prevRoute = String(pages.length >= 2 && pages[pages.length - 2] && pages[pages.length - 2].route || '').replace(/^\//, '');
+			if (prevRoute === 'projects/crun/pages/mail/my_detail/mail_my_detail') {
+				wx.navigateBack();
+				return;
+			}
+		}
+		// 跳到「我的订单详情」页，方便发布者继续查看
 		if (mailId) {
-			wx.redirectTo({
-				url: pageHelper.fmtURLByPID('/pages/mail/my_detail/mail_my_detail?id=' + mailId),
-			});
+			const detailUrl = pageHelper.fmtURLByPID('/pages/mail/my_detail/mail_my_detail?id=' + encodeURIComponent(mailId));
+			if (typeof wx.redirectTo === 'function') wx.redirectTo({ url: detailUrl, fail: () => wx.navigateTo({ url: detailUrl }) });
+			else wx.navigateTo({ url: detailUrl });
 		} else {
 			wx.navigateBack();
 		}
@@ -843,19 +914,21 @@ module.exports = {
  _validateVisibleFields() {
   const packages = Array.isArray(this.data.packageItems) ? this.data.packageItems : [];
   if (!packages.length) throw Guide.invalid('packages', '请至少选择1件包裹');
-  if (this.data.serviceType === 'buy') Plugins.get('buy').validate(this.data.mailValues || {});
+  if (!this.data.modifyMode && this.data.serviceType === 'buy') Plugins.get('buy').validate(this.data.mailValues || {});
   for (let index = 0; index < packages.length; index++) {
    const item = packages[index], field = this.data.serviceType === 'buy' ? 'purchase' : 'parcel-' + item.id;
    if (!String(item.pickupPoint || '').trim()) throw Guide.invalid(field, this.data.serviceType === 'buy' ? '请填写购买地点' : '请填写第' + (index + 1) + '件包裹的取件点');
-   if (!/^\d+(?:\.\d{1,2})?$/.test(String(item.price)) || Number(item.price) < MIN_FEE || Number(item.price) > MAX_FEE) throw Guide.invalid(field, '请填写' + (this.data.serviceType === 'buy' ? '本单' : '第' + (index + 1) + '件包裹的') + '跑腿费，金额须在1至10000元之间，最多两位小数');
+   if (!this.data.modifyMode && (!/^\d+(?:\.\d{1,2})?$/.test(String(item.price)) || Number(item.price) < MIN_FEE || Number(item.price) > MAX_FEE)) throw Guide.invalid(field, '请填写' + (this.data.serviceType === 'buy' ? '本单' : '第' + (index + 1) + '件包裹的') + '跑腿费，金额须在1至10000元之间，最多两位小数');
    if (this.data.serviceType === 'take' && !String(item.code || '').trim() && !(item.images && item.images.length)) throw Guide.invalid(field, '请填写第' + (index + 1) + '件包裹的取件码，或上传取件码截图');
    if (String(item.code || '').trim().length > MAX_CODE_LENGTH) throw Guide.invalid(field, '第' + (index + 1) + '件包裹的取件码最多' + MAX_CODE_LENGTH + '字，请只保留取件码');
   }
-  // 云端按「各件跑腿费 + 上楼费」核对整单合计，超出时定位到让合计超限的那一件。
-  const tipCents = this.data.serviceType === 'take' && this.data.upstairs ? Math.round((Number(this.data.tip) || 0) * 100) : 0;
-  let runningCents = tipCents;
-  const overFee = packages.findIndex(item => (runningCents += Math.round(Number(item.price) * 100)) > MAX_FEE * 100);
-  if (overFee >= 0) throw Guide.invalid(this.data.serviceType === 'buy' ? 'purchase' : 'parcel-' + packages[overFee].id, '本单合计（各件跑腿费' + (tipCents ? '加上楼费' : '') + '）不能超过' + MAX_FEE + '元，请调整第' + (overFee + 1) + '件包裹的跑腿费');
+  if (!this.data.modifyMode) {
+   // 云端按「各件跑腿费 + 上楼费」核对整单合计，超出时定位到让合计超限的那一件。
+   const tipCents = this.data.serviceType === 'take' && this.data.upstairs ? Math.round((Number(this.data.tip) || 0) * 100) : 0;
+   let runningCents = tipCents;
+   const overFee = packages.findIndex(item => (runningCents += Math.round(Number(item.price) * 100)) > MAX_FEE * 100);
+   if (overFee >= 0) throw Guide.invalid(this.data.serviceType === 'buy' ? 'purchase' : 'parcel-' + packages[overFee].id, '本单合计（各件跑腿费' + (tipCents ? '加上楼费' : '') + '）不能超过' + MAX_FEE + '元，请调整第' + (overFee + 1) + '件包裹的跑腿费');
+  }
   if (this._proofImageCount() > MAX_PROOF_IMAGES) {
    let seen = Array.isArray(this.data.proofImages) ? this.data.proofImages.length : 0;
    const over = packages.findIndex(item => (seen += item && Array.isArray(item.images) ? item.images.length : 0) > MAX_PROOF_IMAGES);
@@ -863,15 +936,70 @@ module.exports = {
   }
   const values = this.data.mailValues || {};
   if (!String(values.address2 || '').trim()) throw Guide.invalid('address2', '请填写送达地址');
-  if (this.data.serviceType === 'take' && this.data.tipError) throw Guide.invalid('tip', this.data.tipError);
+  if (!this.data.modifyMode && this.data.serviceType === 'take' && this.data.tipError) throw Guide.invalid('tip', this.data.tipError);
   if (!String(values.poster || '').trim()) throw Guide.invalid('poster', '请填写联系人');
   if (!/^1[3-9]\d{9}$/.test(String(values.tel || '').trim())) throw Guide.invalid('tel', '请填写正确的11位手机号');
-  if (!String(this.data.formEnd || '').trim()) throw Guide.invalid('deadline', '请选择期待送达时间');
-  if (this._endEdited) {
-   const range = Deadline.parseRange(this.data.formEnd);
-   const reason = range ? Deadline.validate(range, Date.now(), this.data.expectLead || 0) : '请选择完整的送达时间段';
-   if (reason) throw Guide.invalid('deadline', reason);
+  if (!this.data.modifyMode) {
+   if (String(this.data.endAtInput || '').trim()) {
+    const endTs = Deadline.parse(this.data.endAtInput);
+    if (!Number.isFinite(endTs)) throw Guide.invalid('deadline', '请选择完整的接单截止时间');
+    if (endTs <= Date.now()) throw Guide.invalid('deadline', '接单截止时间须在未来');
+    if (endTs > Date.now() + 7 * Deadline.DAY) throw Guide.invalid('deadline', '接单截止时间须在未来7天内');
+   } else if (String(this.data.formEnd || '').trim()) {
+    if (this._endEdited) {
+     const range = Deadline.parseRange(this.data.formEnd);
+     const reason = range ? Deadline.validate(range, Date.now(), this.data.expectLead || 0) : '请选择完整的送达时间段';
+     if (reason) throw Guide.invalid('deadline', reason);
+    }
+   } else {
+    throw Guide.invalid('deadline', '请选择接单截止时间');
+   }
   }
+ },
+ _buildPayConfirmSummary() {
+  const values = this.data.mailValues || {};
+  const packages = Array.isArray(this.data.packageItems) ? this.data.packageItems : [];
+  const serviceType = this.data.serviceType || 'take';
+  const rows = [
+   { label: '服务类型', value: (this.data.serviceName || '快递代取') + (this.data.campus ? ' · ' + this.data.campus : '') }
+  ];
+  if (serviceType === 'buy') {
+   if (values.goods) rows.push({ label: '购买商品', value: String(values.goods) + (values.buyQuantity ? ' × ' + values.buyQuantity : '') });
+   if (packages[0] && packages[0].pickupPoint) rows.push({ label: '购买地点', value: packages[0].pickupPoint });
+   if (values.goodsBudget) rows.push({ label: '预估商品款', value: '¥' + values.goodsBudget + '（线下另付）' });
+  } else {
+   const pkgSummary = packages.map((item, idx) => {
+    const proof = serviceType === 'take' ? (item.code ? '码:' + item.code : (item.images && item.images.length ? item.images.length + '张截图' : '未填凭证')) : '';
+    return (idx + 1) + '. ' + (item.label || '包裹') + '｜' + (item.pickupPoint || '') + (proof ? '（' + proof + '）' : '');
+   }).join('\n');
+   rows.push({ label: '包裹与取件', value: pkgSummary });
+  }
+  rows.push({ label: '送达地址', value: String(values.address2 || '') });
+  if (serviceType === 'take') {
+   const genderText = this.data.riderGender === 'male' ? '仅限男生' : this.data.riderGender === 'female' ? '仅限女生' : '性别不限';
+   const upstairsText = this.data.upstairs
+    ? ('需送上楼' + (Number(this.data.tip) > 0 ? '（含上楼费¥' + Number(this.data.tip).toFixed(2) + '）' : ''))
+    : '不上楼';
+   rows.push({ label: '配送要求', value: genderText + ' · ' + upstairsText });
+  }
+  rows.push({ label: '联系人', value: String(values.poster || '') + ' ' + String(values.tel || '') + (values.tel2 ? ' / ' + values.tel2 : '') });
+  const endTs = Deadline.parse(this.data.endAtInput);
+  rows.push({ label: '接单截止', value: Number.isFinite(endTs) ? Deadline.label(endTs) + '（' + this.data.endAtInput + '）' : (this.data.endAtInput || this.data.formEnd || '') });
+  if (String(values.desc || '').trim()) rows.push({ label: '备注说明', value: String(values.desc).trim() });
+  return {
+   rows,
+   totalText: String(this.data.payTotal || this.data.totalFee || '0.00'),
+   tipNote: serviceType === 'take' && this.data.upstairs && Number(this.data.tip) > 0 ? '含上楼费 ¥' + Number(this.data.tip).toFixed(2) : ''
+  };
+ },
+ bindCancelPayConfirm() {
+  if (!this.data.submitting) this.setData({ payConfirmVisible: false, payConfirmSummary: null });
+ },
+ bindConfirmPaySubmit() {
+  if (this.data.submitting) return;
+  this.setData({ payConfirmVisible: false });
+  this._payConfirmed = true;
+  return this.bindFormSubmit();
  },
  bindFormSubmit: async function () {
   const serviceState = MailUI.service(this.data.config);
@@ -895,9 +1023,56 @@ module.exports = {
    if (!agreed) return;
    this._valuableAck = true;
   }
+  if (!this.data.editId && !this._endAtEdited && !String(this.data.formEnd || '').trim()) {
+   const freshEndAt = this._defaultEndAt(Date.now(), '2h');
+   if (freshEndAt !== this.data.endAtInput) this.setData({ endAtInput: freshEndAt });
+  }
+  const onlinePay = !this.data.editId && ['wechat', 'adapay'].includes(this.data.config && this.data.config.paymentMode);
+  if (onlinePay && !this._payConfirmed) {
+   this.setData({ payConfirmVisible: true, payConfirmSummary: this._buildPayConfirmSummary() });
+   return;
+  }
+  this._payConfirmed = false;
   this._submitting=true;this.setData({submitting:true});
   try {
    if(!await PassportBiz.loginForPublish(this, 'cancel'))return;
+   if (this.data.modifyMode) {
+    wx.showLoading({ title: '上传并保存中', mask: true });
+    const values = this.data.mailValues || {};
+    const address2 = String(values.address2 || '').trim();
+    const addressPhase = Address.phaseOf({ detail: address2 });
+    const packageRows = await this._uploadPackageImages((Array.isArray(this.data.packageItems) ? this.data.packageItems : []).map(({ _used, ...item }) => item));
+    const params = {
+     id: this.data.editId,
+     address2,
+     ...(addressPhase ? { addressPhase } : {}),
+     poster: String(values.poster || '').trim(),
+     tel: String(values.tel || '').trim(),
+     tel2: String(values.tel2 || '').trim(),
+     desc: String(values.desc || '').trim()
+    };
+    if (this._modifyHasPackages) {
+     params.packages = packageRows.map(item => ({
+      pickupPoint: String(item.pickupPoint || '').trim(),
+      code: String(item.code || '').trim(),
+      note: String(item.note || '').trim(),
+      images: Array.isArray(item.images) ? item.images : []
+     }));
+    } else {
+     const first = packageRows[0] || {};
+     if (this.data.modifyStatus === 1) params.address1 = String(first.pickupPoint || '').trim();
+     if (this.data.serviceType === 'take') {
+      params.code = String(first.code || '').trim();
+      params.img = Array.isArray(first.images) ? first.images : [];
+     }
+    }
+    const result = await Ops.command('mail/modify', params);
+    this.setData({ mailId: this.data.editId });
+    wx.hideLoading();
+    this._clearOrderCaches();
+    pageHelper.showSuccToast(result && result.mode === 'pending_rider' ? '已提交给骑手确认' : '订单信息已修改', 1500, () => this._showMailList());
+    return;
+   }
    const packages = Array.isArray(this.data.packageItems) ? this.data.packageItems : [];
    if (!packages.length) throw new Error('请至少选择1件包裹');
    if (this.data.serviceType === 'take' && this.data.tipError) throw new Error(this.data.tipError);
@@ -905,8 +1080,8 @@ module.exports = {
    if (missingPickup >= 0) throw new Error(this.data.serviceType === 'buy' ? '请填写购买地点' : '请填写第' + (missingPickup + 1) + '件包裹的取件点');
    if (packages.some(item => !/^\d+(?:\.\d{1,2})?$/.test(String(item.price)) || Number(item.price) < MIN_FEE || Number(item.price) > 10000)) throw new Error('跑腿费填写有误，请重新填写');
    const plugin=Plugins.get(this.data.serviceType); plugin.validate(this.data.mailValues || {});
-   // 默认送达时间段是进页面时算的：停留久了会过期，用户没动过就按当前时间重算一次。
-   if (!this.data.editId && !this._endEdited) {
+   // 兼容仅传入 formEnd 的旧入口：停留久了按当前时间重算一次。
+   if (!this.data.editId && String(this.data.formEnd || '').trim() && !String(this.data.endAtInput || '').trim() && !this._endEdited) {
     const fresh = Deadline.rangeText(Deadline.defaultRange(Date.now(), this.data.expectLead));
     if (fresh !== this.data.formEnd) this.setData({ formEnd: fresh });
    }
@@ -919,7 +1094,7 @@ module.exports = {
    const current=form.getForms(true);if(!current)return;
    wx.showLoading({title:'上传并保存中',mask:true});
    const hasPackageProof = this.data.serviceType === 'take' && packages.some(item => item.code || item.images && item.images.length);
-   const forms=JSON.parse(JSON.stringify(current)).filter(x=>!['campus','formEnd','packages','address1','address2','addressPhase','serviceType','goods','buyQuantity','goodsBudget','title','code','img','riderGender','upstairs'].includes(x.mark) && (!hasPackageProof || !['code','img'].includes(x.mark)));
+   const forms=JSON.parse(JSON.stringify(current)).filter(x=>!['campus','formEnd','endAt','packages','address1','address2','addressPhase','serviceType','goods','buyQuantity','goodsBudget','title','code','img','riderGender','upstairs'].includes(x.mark) && (!hasPackageProof || !['code','img'].includes(x.mark)));
    forms.push({mark:'serviceType',title:'服务类型',type:'text',val:this.data.serviceType});
    // 配送要求只属于快递代取；代送、代买不提交这两个字段。
    if(this.data.serviceType === 'take'){
@@ -936,16 +1111,31 @@ module.exports = {
     forms.push({mark:'packages',title:'逐件凭证',type:'json',val:packageRows});
    for(const item of forms)if(item.type==='image')item.val=await Ops.upload(item.val||[]);
    forms.push({mark:'campus',title:'校区',type:'text',val:this.data.campus});
-   if(data.end)forms.push({mark:'formEnd',title:'期待送达时间',type:'date',val:data.end});
+   if (String(this.data.endAtInput || '').trim()) {
+    forms.push({mark:'endAt',title:'接单截止时间',type:'date',val:this.data.endAtInput});
+   } else if (data.end || this.data.formEnd) {
+    forms.push({mark:'formEnd',title:'期待送达时间',type:'date',val:data.end || this.data.formEnd});
+   }
    // 接单截止由服务端按最晚送达前 10 分钟生成。
    const params={forms,cateId:data.cateId,price:String(this.data.totalFee)};if(this.data.editId)params.id=this.data.editId;
    const result=await Ops.command(this.data.editId?'mail/edit':'mail/insert',params);
-   this.setData({mailId:result._id||result.id});wx.hideLoading();PublicBiz.removeCacheList('mail-list');
+   this.setData({mailId:result._id||result.id});wx.hideLoading();this._clearOrderCaches();
    if (!this.data.editId && (result.paymentMode === 'wechat' || result.paymentMode === 'adapay')) {
     const id=result._id || result.id;
     try { await require('../../../biz/payment_biz.js').pay(id); pageHelper.showSuccToast('支付成功，订单已发布'); }
     catch(error) { Ops.error(error); }
-    wx.navigateTo({url:pageHelper.fmtURLByPID('/pages/mail/my_detail/mail_my_detail?id='+encodeURIComponent(id))});
+    this._clearOrderCaches();
+    const detailUrl=pageHelper.fmtURLByPID('/pages/mail/my_detail/mail_my_detail?id='+encodeURIComponent(id));
+    if (this.data.embedded) {
+     this.resetAfterPublish();
+     wx.navigateTo({url:detailUrl});
+    } else if (typeof wx.redirectTo === 'function') {
+     wx.redirectTo({url:detailUrl,fail:()=>wx.navigateTo({url:detailUrl})});
+    } else {
+     wx.navigateTo({url:detailUrl});
+    }
+   } else if (this.data.editId && this.data.lockPricing) {
+    pageHelper.showSuccToast('订单信息已更新', 1500, () => this._showMailList());
    } else wx.showModal({title:this.data.editId?'保存成功':'发布成功',content:this.data.config.offlineNotice,showCancel:false,success:()=>this._showMailList()});
   }catch(e){wx.hideLoading();if(e.formField) Guide.show(this,e.formField,e.message); else Ops.error(e);}finally{this._submitting=false;this.setData({submitting:false});this._refreshPendingSubmission();}
  },

@@ -16,3 +16,4 @@
     <view wx:elif="{{context.review && context.review.time}}" class="review-add-sub">评价时间：{{context.review.time}}</view>
   </view>
 </view>
+<message-popup />

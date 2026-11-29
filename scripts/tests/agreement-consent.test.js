@@ -73,7 +73,7 @@ test('already-opened riders can accept new versions without submitting identity 
 for(const actor of ['poster','rider']) test(actor+' can cancel before pickup, close the paid order and queue a full refund once',async()=>{
  const f=fixture(),id=await f.publish();await f.service.acceptMail('rider',id,{requestId:f.req('accept')});
  const row=f.table('mail').get(id);Object.assign(row,{MAIL_PAYMENT_MODE:'adapay',MAIL_PAY_STATUS:1,MAIL_PAY_NO:'payment-test'});
- const amount=row.MAIL_TOTAL_FEE,input={requestId:f.req('cancel')};
+ const amount=row.MAIL_TOTAL_FEE,input={requestId:f.req('cancel'),note:'测试取消原因'};
  await f.service.cancelMail(actor,id,input);
  const done=f.table('mail').get(id);
  assert.equal(done.MAIL_STATUS,99);assert.equal(done.MAIL_REFUND_STATUS,'pending');assert.equal(done.MAIL_TOTAL_FEE,amount);
@@ -84,11 +84,11 @@ for(const actor of ['poster','rider']) test(actor+' can cancel before pickup, cl
 test('pickup and cancellation race to a single terminal decision; users cannot cancel after pickup',async()=>{
  for(const first of ['pickup','cancel']) {
   const f=fixture(),id=await f.publish();await f.service.acceptMail('rider',id,{requestId:f.req('accept')});
-  const actions={pickup:()=>f.service.pickupMail('rider',id,{requestId:f.req('pickup'),images:['cloud://test/proof']}),cancel:()=>f.service.cancelMail('poster',id,{requestId:f.req('cancel')})};
+  const actions={pickup:()=>f.service.pickupMail('rider',id,{requestId:f.req('pickup'),images:['cloud://test/proof']}),cancel:()=>f.service.cancelMail('poster',id,{requestId:f.req('cancel'),note:'测试取消原因'})};
   const results=await Promise.allSettled([actions[first](),actions[first==='pickup'?'cancel':'pickup']()]);
   assert.equal(results.filter(x=>x.status==='fulfilled').length,1);
   const row=f.table('mail').get(id);assert([4,99].includes(row.MAIL_STATUS));
-  if(row.MAIL_STATUS===4) for(const actor of ['poster','rider']) await assert.rejects(f.service.cancelMail(actor,id,{requestId:f.req('late-'+actor)}),/取件前|取件后/);
+  if(row.MAIL_STATUS===4) for(const actor of ['poster','rider']) await assert.rejects(f.service.cancelMail(actor,id,{requestId:f.req('late-'+actor),note:'迟到取消'}),/取件前|取件后/);
  }
 });
 test('new work requires current user consent while existing delivery and cancellation remain available',async()=>{
@@ -108,7 +108,7 @@ test('both parties can cancel a user-reported pre-pickup exception but cannot ov
   const f=fixture(),id=await f.publish();await f.service.acceptMail('rider',id,{requestId:f.req('accept')});
   await f.service.exceptionMail('rider',id,{requestId:f.req('exception'),reason:'取件失败',note:'无法核对取件信息'});
   assert.equal(UI.detail({...f.table('mail').get(id),mypost:actor==='poster',myaccept:actor==='rider'}).canCancel,true);
-  await f.service.cancelMail(actor,id,{requestId:f.req('cancel')});assert.equal(f.table('mail').get(id).MAIL_STATUS,99);
+  await f.service.cancelMail(actor,id,{requestId:f.req('cancel'),note:'异常取消'});assert.equal(f.table('mail').get(id).MAIL_STATUS,99);
  }
  const f=fixture(),id=await f.publish();await f.service.acceptMail('rider',id,{requestId:f.req('accept')});
  await f.service.holdMail('admin',id,{requestId:f.req('hold'),note:'核实投诉'});

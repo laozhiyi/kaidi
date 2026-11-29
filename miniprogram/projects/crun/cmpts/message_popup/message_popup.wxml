@@ -1,0 +1,50 @@
+<view wx:if="{{visible && item && isOverdue}}" class="mp-overdue-mask" catchtouchmove="bindStopProp" role="dialog" aria-label="订单超时说明提醒">
+  <view class="mp-overdue-modal" catchtap="bindStopProp">
+    <view class="mp-head">
+      <view class="mp-head-left">
+        <text class="mp-overdue-tag">{{category || '超时提醒'}}</text>
+        <text wx:if="{{moreCount > 0}}" class="mp-more">共 {{moreCount + 1}} 条</text>
+      </view>
+      <button class="mp-btn mp-btn-close" catchtap="bindClose" aria-label="稍后说明">关闭</button>
+    </view>
+    <view class="mp-overdue-title">{{item.title}}</view>
+    <view wx:if="{{item.content}}" class="mp-overdue-desc">{{item.content}}</view>
+    <view class="mp-overdue-chips">
+      <text wx:for="{{overdueChips}}" wx:key="*this" class="mp-overdue-chip {{overdueReason === item ? 'mp-overdue-chip-active' : ''}}" bindtap="bindOverdueChip" data-reason="{{item}}">{{item}}</text>
+    </view>
+    <textarea class="mp-overdue-input" placeholder="请说明超时理由，提交后将同步通知发布者（必填）" value="{{overdueReason}}" bindinput="bindOverdueInput" maxlength="300" disabled="{{submitting}}" />
+    <view class="mp-overdue-actions">
+      <button class="mp-overdue-btn mp-overdue-btn-main" bindtap="bindSubmitOverdue" loading="{{submitting}}" disabled="{{submitting}}">提交超时说明</button>
+      <button class="mp-overdue-btn mp-overdue-btn-sub" bindtap="bindOpen" disabled="{{submitting}}">查看订单</button>
+    </view>
+  </view>
+</view>
+<view wx:elif="{{visible && item}}" class="mp-wrap" role="dialog" aria-label="新消息提醒">
+  <view class="mp-stack {{stackCount === 2 ? 'mp-stack-2' : stackCount === 1 ? 'mp-stack-1' : ''}}">
+    <view wx:if="{{stackCount >= 2}}" class="mp-stack-layer mp-stack-layer-2"></view>
+    <view wx:if="{{stackCount >= 1}}" class="mp-stack-layer mp-stack-layer-1"></view>
+    <view class="mp-card" bindtouchstart="bindTouchStart" bindtouchmove="bindTouchMove" bindtouchend="bindTouchEnd" bindtouchcancel="bindTouchCancel" style="transform: translate3d({{swipeX}}px, 0, 0); opacity: {{swipeOpacity}};{{swiping ? ' transition: none;' : ''}}">
+      <view class="mp-head">
+        <view class="mp-head-left">
+          <text class="mp-tag">{{category}}</text>
+          <text wx:if="{{moreCount > 0}}" class="mp-more">共 {{moreCount + 1}} 条</text>
+        </view>
+        <view class="mp-head-actions">
+          <button class="mp-btn mp-btn-view" catchtap="bindOpen" aria-label="查看消息">查看</button>
+          <button class="mp-btn mp-btn-close" catchtap="bindClose" aria-label="关闭消息提醒">关闭</button>
+        </view>
+      </view>
+      <view class="mp-body" bindtap="bindOpen" hover-class="mp-body-hover">
+        <view class="mp-title">{{item.title}}</view>
+        <view wx:if="{{item.content}}" class="mp-content">{{item.content}}</view>
+      </view>
+      <view class="mp-foot">
+        <text class="mp-link" catchtap="bindOpenCenter">消息中心</text>
+        <view class="mp-foot-right">
+          <text class="mp-swipe-hint">左右滑动关闭</text>
+          <button wx:if="{{moreCount > 0}}" class="mp-btn mp-btn-close-all" catchtap="bindCloseAll" aria-label="全部关闭">全部关闭</button>
+        </view>
+      </view>
+    </view>
+  </view>
+</view>

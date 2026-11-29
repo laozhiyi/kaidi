@@ -10,7 +10,7 @@ class MailController extends Base {
  async _action(method, extra = {}, audit = false) {
   const input=this._input(extra), svc=new MailService();
   if(audit) {
-   const action={pickupMail:'pickup',cancelMail:'cancel',deliverMail:'deliver',updateDeliveryProof:'update_proof',exceptionMail:'exception',proposePrice:'price_propose'}[method];
+   const action={pickupMail:'pickup',cancelMail:'cancel',releaseMail:'release',deliverMail:'deliver',updateDeliveryProof:'update_proof',exceptionMail:'exception',proposePrice:'price_propose'}[method];
    const replay=await svc.replayRequest(this._userId,action,input); if(replay)return replay;
    input._sourceFingerprint=store.key(input);
    const oldProof=method === 'updateDeliveryProof' ? await svc.getDeliveryProofForUpdate(this._userId,input.id) : null;
@@ -31,9 +31,32 @@ class MailController extends Base {
  async remindReceipt() {return this._action('remindReceipt');}
  async proposePrice() {return this._action('proposePrice',{price:'must|string|max:12',reason:'must|string|max:100'},true);}
  async respondPrice() {return this._action('respondPrice',{decision:'must|string|max:10'});}
+ async prepareSupplementPayment() {const p=this.validateData({id:'must|id',payNo:'string|max:64'});return new (require('../service/adapay_payment_service.js'))().prepareSupplement(this._userId,p.id,p.payNo||'');}
+ async supplementPaymentStatus() {const p=this.validateData({id:'must|id',payNo:'string|max:64'});return new (require('../service/adapay_payment_service.js'))().supplementStatus(this._userId,p.id,p.payNo||'');}
+ async releaseMail() {return this._action('releaseMail',{note:'must|string|min:1|max:300'},true);}
+ async respondModify() {return this._action('respondModify',{decision:'must|string|max:10'});}
+ async modifyMail() {
+  const input=this._input({packages:'array',code:'string|max:500',img:'array',address1:'string|max:100',address2:'string|max:200',addressPhase:'string|max:30',poster:'string|max:30',tel:'string|max:11',tel2:'string|max:100',desc:'string|max:500'});
+  const svc=new MailService();
+  const replay=await svc.replayRequest(this._userId,'modify',input); if(replay)return replay;
+  input._sourceFingerprint=store.key(input);
+  await this._limitAudit(); await check.checkTextMultiClient(input);
+  const old=await svc.getMailDetail(this._userId,input.id);
+  const obj=old && old.MAIL_OBJ || {};
+  const allowed=[...(Array.isArray(obj.imgUrls)?obj.imgUrls:[]),...(Array.isArray(obj.packages)?obj.packages:[]).flatMap(row=>row&&Array.isArray(row.images)?row.images:[])];
+  if(input.img!==undefined) input.img=await this._checkImages(input.img,allowed);
+  if(input.packages!==undefined) {
+   for(const item of input.packages) {
+    if(!item || typeof item!=='object') this.AppError('包裹信息格式错误');
+    item.images=await this._checkImages(item.images || [],allowed);
+   }
+  }
+  return svc.modifyMail(this._userId,input.id,input);
+ }
  async cancelMail() {return this._action('cancelMail',{note:'string|max:300'},true);}
  async finishMail() {return this._action('finishMail');}
- async deliverMail() {return this._action('deliverMail',{note:'string|max:300',mode:'string|max:10',images:'array',videos:'array'},true);}
+ async deliverMail() {return this._action('deliverMail',{note:'string|max:300',mode:'string|max:10',overdueReason:'string|max:300',images:'array',videos:'array'},true);}
+ async explainOverdue() {return this._action('explainOverdue',{reason:'must|string|min:1|max:300'},true);}
  async updateDeliveryProof() {return this._action('updateDeliveryProof',{note:'string|max:300',images:'array',videos:'array'},true);}
  async exceptionMail() {return this._action('exceptionMail',{reason:'must|string|max:30',note:'must|string|max:500',images:'array'},true);}
  async resolveException() {return this._action('resolveExceptionMail',{resolution:'must|string|max:10'});}
@@ -102,7 +125,7 @@ class MailController extends Base {
   const [dayFrom, timeFrom] = split(from), [dayTo, timeTo] = split(to);
   return dayFrom === dayTo && dayTo ? dayFrom + ' ' + timeFrom + ' ~ ' + timeTo : from + ' ~ ' + to;
  }
- async viewMail() {const p=this.validateData({id:'must|id'});const mail=this._format(await new MailService().viewMail(this._userId,p.id));if(mail)mail.expectLabel=this._rangeLabel(mail.MAIL_EXPECT_START, mail.MAIL_EXPECT_TIME || mail.MAIL_END_TIME);return mail;}
- async getMailList() {const p=this.validateData({search:'string|max:30',sortType:'string|max:30',sortVal:'string|max:30',orderBy:'object',whereEx:'object',cursor:'object',isTotal:'bool',oldTotal:'int|min:0',page:'int|default=1|min:1|max:500',size:'int|default=20|min:1|max:50'});const result=await new MailService().getMailList(this._userId,p);result.list=result.list.map(m=>{const left=m.MAIL_END_TIME-Date.now(),minutes=left<=0?0:Math.ceil(left/60000),hours=Math.floor(minutes/60),rest=minutes%60;m.MAIL_OBJ=m.MAIL_OBJ||{};m.MAIL_OBJ.leftTimeLabel=left<=0?'已截止':hours>0?hours+'小时'+(rest?rest+'分钟':''):minutes+'分钟';m.MAIL_OBJ.leftSoon=left>0&&left<=7200000;m.MAIL_OBJ.expectLabel=this._rangeLabel(m.MAIL_EXPECT_START,m.MAIL_EXPECT_TIME||m.MAIL_END_TIME);return this._format(m);});return result;}
+ async viewMail() {const p=this.validateData({id:'must|id'});const mail=this._format(await new MailService().viewMail(this._userId,p.id));if(mail)mail.expectLabel=mail.MAIL_EXPECT_TIME>0?this._rangeLabel(mail.MAIL_EXPECT_START,mail.MAIL_EXPECT_TIME):'';return mail;}
+ async getMailList() {const p=this.validateData({search:'string|max:30',sortType:'string|max:30',sortVal:'string|max:30',orderBy:'object',whereEx:'object',cursor:'object',isTotal:'bool',oldTotal:'int|min:0',page:'int|default=1|min:1|max:500',size:'int|default=20|min:1|max:50'});const result=await new MailService().getMailList(this._userId,p);result.list=result.list.map(m=>{const left=m.MAIL_END_TIME-Date.now(),minutes=left<=0?0:Math.ceil(left/60000),hours=Math.floor(minutes/60),rest=minutes%60;m.MAIL_OBJ=m.MAIL_OBJ||{};m.MAIL_OBJ.leftTimeLabel=left<=0?'已截止':hours>0?hours+'小时'+(rest?rest+'分钟':''):minutes+'分钟';m.MAIL_OBJ.leftSoon=left>0&&left<=7200000;m.MAIL_OBJ.expectLabel=m.MAIL_EXPECT_TIME>0?this._rangeLabel(m.MAIL_EXPECT_START,m.MAIL_EXPECT_TIME):'';return this._format(m);});return result;}
 }
 module.exports=MailController;

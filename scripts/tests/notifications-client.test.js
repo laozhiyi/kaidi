@@ -162,3 +162,157 @@ test('home, personal center and custom tab bar receive the same badge and home o
   assert.equal(home.data.messageBadge, ''); assert.equal(my.data.messageBadge, ''); assert.equal(tab.data.unreadCount, 0);
   home.onHide(); my.onHide(); tab.stopMessages(); assert.equal(h.timers.size, 0);
 });
+
+test('message-popup stacks oldest alerts first, supports left/right swipe dismiss, single close and close-all', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const wxml = fs.readFileSync(path.join(__dirname, '../../miniprogram/projects/crun/cmpts/message_popup/message_popup.wxml'), 'utf8');
+  for (const token of ['查看', '关闭', '全部关闭', 'bindTouchStart', 'bindTouchMove', 'bindTouchEnd', 'bindCloseAll']) {
+    assert.ok(wxml.includes(token), 'expected ' + token + ' in message_popup.wxml');
+  }
+  assert.doesNotMatch(wxml, />×</);
+
+  const h = harness(), popup = h.page('cmpts/message_popup/message_popup');
+  const newerAlert = { _id: 'm1', key: 'notification:m1', kind: 'notification', orderId: 'ord1', title: '骑手申请取消', content: '原因：临时有事', createdAt: 2000 };
+  const olderAlert = { _id: 'm2', key: 'notification:m2', kind: 'notification', feedbackId: 'fb1', title: '申诉处理结果', content: '已完成复核', createdAt: 1000 };
+  const oldestThird = { _id: 'm3', key: 'notification:m3', kind: 'notification', chat: true, title: '客服回复了你', content: '请查看订单状态', createdAt: 500 };
+  h.responses['operations/summary'] = { ...h.summary, unreadCount: 3, unreadAlerts: [newerAlert, olderAlert, oldestThird] };
+  popup.lifetimes.attached.call(popup);
+  await tick();
+  assert.equal(popup.data.visible, true);
+  assert.equal(popup.data.item._id, 'm3', 'oldest alert shown first');
+  assert.equal(popup.data.category, '客服回复');
+  assert.equal(popup.data.moreCount, 2);
+  assert.equal(popup.data.stackCount, 2);
+
+  // 关闭当前顶部条，叠放中的下一条（m2）顺位展示
+  popup.bindClose();
+  assert.equal(popup.data.visible, true);
+  assert.equal(popup.data.item._id, 'm2');
+  assert.equal(popup.data.moreCount, 1);
+  assert.equal(popup.data.stackCount, 1);
+
+  // 短距离滑动松手回弹，不关闭当前弹窗
+  popup.bindTouchStart({ touches: [{ clientX: 200, clientY: 50 }] });
+  popup.bindTouchMove({ touches: [{ clientX: 180, clientY: 52 }] });
+  popup.bindTouchEnd();
+  assert.equal(popup.data.visible, true);
+  assert.equal(popup.data.item._id, 'm2');
+  assert.equal(popup.data.swipeX, 0);
+
+  // 左滑超过阈值后淡出并关闭当前弹窗，下一条 m1 自动露出
+  popup.bindTouchStart({ touches: [{ clientX: 220, clientY: 50 }] });
+  popup.bindTouchMove({ touches: [{ clientX: 120, clientY: 54 }] });
+  assert.equal(popup.data.swiping, true);
+  popup.bindTouchEnd();
+  const swipeTimer = [...h.timers.entries()].find(([, t]) => t.delay === 160);
+  assert.ok(swipeTimer);
+  h.timers.delete(swipeTimer[0]);
+  swipeTimer[1].fn();
+  assert.equal(popup.data.visible, true);
+  assert.equal(popup.data.item._id, 'm1');
+  assert.equal(popup.data.moreCount, 0);
+  assert.equal(popup.data.stackCount, 0);
+
+  // 点击【查看】打开对应页面并关闭当前弹窗
+  popup.bindOpen();
+  assert.equal(popup.data.visible, false);
+  assert.match(h.navigation.at(-1).url, /mail_my_detail\?id=ord1&notificationId=m1$/);
+  assert.equal(h.notifications().snapshot().unreadCount, 3);
+
+  // 多条未读弹窗堆叠时支持右滑关闭，也支持【全部关闭】一键清屏且不消未读数
+  const a1 = { _id: 'x1', key: 'notification:x1', kind: 'notification', orderId: 'ox1', title: '最早', content: '1', createdAt: 3000 };
+  const a2 = { _id: 'x2', key: 'notification:x2', kind: 'notification', orderId: 'ox2', title: '较新', content: '2', createdAt: 4000 };
+  const a3 = { _id: 'x3', key: 'notification:x3', kind: 'notification', orderId: 'ox3', title: '最新', content: '3', createdAt: 5000 };
+  h.responses['operations/summary'] = { ...h.summary, unreadCount: 6, unreadAlerts: [a3, a2, a1] };
+  await h.notifications().refresh(true);
+  assert.equal(popup.data.visible, true);
+  assert.equal(popup.data.item._id, 'x1');
+  assert.equal(popup.data.stackCount, 2);
+
+  popup.bindTouchStart({ touches: [{ clientX: 80, clientY: 50 }] });
+  popup.bindTouchMove({ touches: [{ clientX: 185, clientY: 52 }] });
+  popup.bindTouchEnd();
+  const rightSwipeTimer = [...h.timers.entries()].find(([, t]) => t.delay === 160);
+  assert.ok(rightSwipeTimer);
+  h.timers.delete(rightSwipeTimer[0]);
+  rightSwipeTimer[1].fn();
+  assert.equal(popup.data.visible, true);
+  assert.equal(popup.data.item._id, 'x2');
+
+  popup.bindCloseAll();
+  assert.equal(popup.data.visible, false);
+  assert.equal(h.notifications().snapshot().unreadCount, 6);
+  await h.notifications().refresh(true);
+  assert.equal(popup.data.visible, false);
+
+  popup.lifetimes.detached.call(popup);
+  assert.equal(h.timers.size, 0);
+});
+
+test('message-popup is suppressed on message center and admin pages, and marks read in place on matching detail page', async () => {
+  const h = harness();
+  const alert = { _id: 'm9', key: 'notification:m9', kind: 'notification', orderId: 'ord9', title: '骑手已释放订单', content: '原因：临时有课', createdAt: 5000 };
+  h.responses['operations/summary'] = { ...h.summary, unreadCount: 1, unreadAlerts: [alert] };
+
+  h.setCurrentPages([{ route: 'projects/crun/pages/operations/operations' }]);
+  const onCenter = h.page('cmpts/message_popup/message_popup');
+  onCenter.lifetimes.attached.call(onCenter);
+  await tick();
+  assert.equal(onCenter.data.visible, false);
+  onCenter.lifetimes.detached.call(onCenter);
+
+  h.setCurrentPages([{ route: 'projects/crun/pages/admin/orders/detail/admin_order_detail' }]);
+  const onAdmin = h.page('cmpts/message_popup/message_popup');
+  onAdmin.lifetimes.attached.call(onAdmin);
+  await tick();
+  assert.equal(onAdmin.data.visible, false);
+  onAdmin.lifetimes.detached.call(onAdmin);
+
+  h.setCurrentPages([{ route: 'projects/crun/pages/mail/my_detail/mail_my_detail', data: { id: 'ord9' } }]);
+  const onSameOrder = h.page('cmpts/message_popup/message_popup');
+  onSameOrder.lifetimes.attached.call(onSameOrder);
+  await tick();
+  assert.equal(onSameOrder.data.visible, true);
+  onSameOrder.bindOpen();
+  await tick();
+  assert.equal(h.navigation.length, 0);
+  assert.deepEqual(callsFor(h, 'operations/read')[0].params, { id: 'm9', kind: 'notification' });
+  onSameOrder.lifetimes.detached.call(onSameOrder);
+  assert.equal(h.timers.size, 0);
+});
+
+test('message-popup shows direct overdue explanation dialog for overdue notifications and submits reason to poster', async () => {
+  const h = harness();
+  h.setUser('rider');
+  const overdueAlert = {
+    _id: 'od1', key: 'notification:od1', kind: 'notification', orderId: 'ord_od', action: 'overdue',
+    title: '订单配送已超时', content: '订单已超过预计送达时间，请尽快取件或送达；超时送达须填写理由', createdAt: 6000
+  };
+  h.responses['operations/summary'] = { ...h.summary, unreadCount: 1, unreadAlerts: [overdueAlert] };
+  h.responses['mail/overdue_reason'] = { ok: true };
+
+  const popup = h.page('cmpts/message_popup/message_popup');
+  popup.lifetimes.attached.call(popup);
+  await tick();
+  assert.equal(popup.data.visible, true);
+  assert.equal(popup.data.isOverdue, true);
+  assert.equal(popup.data.category, '超时提醒');
+
+  await popup.bindSubmitOverdue();
+  assert.equal(callsFor(h, 'mail/overdue_reason').length, 0);
+  assert.match(h.toasts.at(-1).title, /填写超时理由/);
+
+  popup.bindOverdueChip({ currentTarget: { dataset: { reason: '驿站排队较久' } } });
+  assert.equal(popup.data.overdueReason, '驿站排队较久');
+  await popup.bindSubmitOverdue();
+  await tick();
+
+  assert.equal(callsFor(h, 'mail/overdue_reason').length, 1);
+  assert.deepEqual(callsFor(h, 'mail/overdue_reason')[0].params, { id: 'ord_od', reason: '驿站排队较久' });
+  assert.deepEqual(callsFor(h, 'operations/read')[0].params, { id: 'od1', kind: 'notification' });
+  assert.equal(popup.data.visible, false);
+
+  popup.lifetimes.detached.call(popup);
+  assert.equal(h.timers.size, 0);
+});

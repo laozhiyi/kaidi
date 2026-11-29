@@ -4,10 +4,11 @@ const Mail = require('./mail_service.js');
 const store = require('./operation_store.js');
 const ORDER_ACTIONS = {
  'mail/insert': 'publish', 'mail/edit': 'edit', 'mail/accept': 'accept',
- 'mail/pickup': 'pickup', 'mail/cancel': 'cancel', 'mail/deliver': 'deliver',
+ 'mail/pickup': 'pickup', 'mail/cancel': 'cancel', 'mail/release': 'release', 'mail/modify': 'modify', 'mail/modify_respond': 'modify_respond', 'mail/deliver': 'deliver', 'mail/overdue_reason': 'overdue_reason',
  'mail/update_proof': 'update_proof', 'mail/price_propose': 'price_propose', 'mail/price_respond': 'price_respond',
  'mail/finish': 'confirm', 'mail/exception': 'exception', 'mail/resolve_exception': 'resolve_exception', 'mail/del': 'archive',
  'admin/operations_hold': 'hold', 'admin/operations_resolve': 'resolve',
+ 'admin/operations_overdue_penalty': 'overdue_penalty',
  'admin/operations_delete_order': 'admin_delete'
 };
 

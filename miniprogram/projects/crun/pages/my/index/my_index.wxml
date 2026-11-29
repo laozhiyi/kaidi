@@ -77,3 +77,4 @@
   <import src="../../tpls/menu_tpl.wxml" />
   <template is="menuTpl" data="{{curMenu:'my_index',returnHome:false}}" />
 </block>
+<message-popup />

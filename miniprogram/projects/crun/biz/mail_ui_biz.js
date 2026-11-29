@@ -16,6 +16,11 @@ function progress(mail, now = Date.now()) {
  const index = { 0: 0, 1: 1, 4: 2, 2: 3, 9: 4 }[status];
  const step = expired || index === undefined ? -1 : index;
  const history = (Array.isArray(mail.MAIL_HISTORY) ? mail.MAIL_HISTORY : []).filter(item => item && typeof item === 'object');
+ let lastReleaseIndex = -1;
+ for (let i = history.length - 1; i >= 0; i--) {
+  if (['release', 'modify_reject'].includes(history[i].action)) { lastReleaseIndex = i; break; }
+ }
+ const cycleHistory = lastReleaseIndex >= 0 ? history.slice(lastReleaseIndex + 1) : history;
  const adminCompleted = status === 9 && ((mail.MAIL_EXCEPTION || {}).resolution === 'complete'
   || history.some(item => item.actor === 'admin' && (item.action === 'resolve' && Number(item.status) === 9 || ['admin_finish', 'resolve_complete'].includes(item.action))));
  const buy = (mail.MAIL_OBJ || {}).serviceType === 'buy';
@@ -29,8 +34,12 @@ function progress(mail, now = Date.now()) {
  // A terminal status does not prove intermediate actions happened: an admin
  // can close an order before pickup. Only records or the current stage count.
  const steps = milestones.map(([label, pendingLabel, field, actions], index) => {
-  const events = history.filter(item => actions.includes(item.action) || index === 4 && item.action === 'resolve' && Number(item.status) === 9);
-  const timeText = time(mail[field]) || events.map(item => time(item.at)).find(Boolean) || '';
+  if (index > 0 && status <= 0) {
+   return { label, displayLabel: pendingLabel, pendingLabel, index, done: false, current: false, timeText: '', dateText: '', clockText: '', recordText: '' };
+  }
+  const sourceHistory = index === 0 ? history : cycleHistory;
+  const events = sourceHistory.filter(item => actions.includes(item.action) || index === 4 && item.action === 'resolve' && Number(item.status) === 9);
+  const timeText = time(mail[field]) || events.slice().reverse().map(item => time(item.at)).find(Boolean) || '';
   const current = step === index;
   const done = !!timeText || events.length > 0 || (mail.MAIL_MILESTONES || {})[field] === true || current;
   const unrecorded = !done && index < step;
@@ -75,7 +84,7 @@ function service(config, now = Date.now()) {
 }
 // 期待送达是一个时间段：同一天显示 "10-30 13:00 ~ 15:00"，跨天两端都带日期。
 function expectSpan(mail) {
- const start = time(mail.MAIL_EXPECT_START) || time(mail.expectStart) || '', end = time(mail.MAIL_EXPECT_TIME) || time(mail.expect2) || time(mail.MAIL_END_TIME) || time(mail.end2);
+ const start = time(mail.MAIL_EXPECT_START) || time(mail.expectStart) || '', end = time(mail.MAIL_EXPECT_TIME) || time(mail.expect2) || '';
  if (!start) return end;
  if (!end || start === end) return end || start;
  const from = start.slice(5), to = end.slice(5);
@@ -99,54 +108,91 @@ function maskPhone(value) {
  const phone = String(value || '');
  return /^1\d{10}$/.test(phone) ? phone.slice(0, 3) + '****' + phone.slice(-4) : phone;
 }
-// 配送要求文案：只有快递代取、且至少一项偏离默认值时才返回内容。
+// 配送要求文案：快递代取始终明确展示性别与送上楼要求。
 function requirementText(mail) {
- const obj = mail && mail.MAIL_OBJ || {};
- if ((obj.serviceType || 'take') !== 'take') return '';
- const parts = [];
- if (obj.riderGender === 'male') parts.push('仅限男生');
- else if (obj.riderGender === 'female') parts.push('仅限女生');
- if (obj.upstairs === true) parts.push('需送上楼');
- return parts.join(' · ');
+ const obj = mail && mail.MAIL_OBJ;
+ if (!obj || (obj.serviceType || 'take') !== 'take') return '';
+ const gender = obj.riderGender === 'male' ? '仅限男生' : obj.riderGender === 'female' ? '仅限女生' : '性别不限';
+ const upstairs = obj.upstairs === true ? '需送上楼' : '不上楼';
+ return gender + ' · ' + upstairs;
 }
-// 订单卡片上的配送要求标签，随状态变化：性别要求只在待接单时有意义（接单时已校验），
-// 送上楼在送达前（待接单 / 已接单 / 已取件）都要提醒；送达后不再展示。详情页仍用 requirementText 完整留档。
+// 订单卡片上的配送要求标签：快递代取在送达前（待接单 / 已接单 / 已取件）始终展示性别与是否送上楼；送达后不再展示，详情页仍保留完整留档。
 function requirementTags(mail) {
- const obj = mail && mail.MAIL_OBJ || {};
- if (!mail || (obj.serviceType || 'take') !== 'take') return [];
+ const obj = mail && mail.MAIL_OBJ;
+ if (!obj || (obj.serviceType || 'take') !== 'take') return [];
  const status = Number(mail.MAIL_STATUS);
- const tags = [];
- if (status === 0 && obj.riderGender === 'female') tags.push({ key: 'gender', text: '仅限女生', tone: 'female' });
- else if (status === 0 && obj.riderGender === 'male') tags.push({ key: 'gender', text: '仅限男生', tone: 'male' });
- if ([0, 1, 4].includes(status) && obj.upstairs === true) tags.push({ key: 'upstairs', text: '需送上楼', tone: 'upstairs' });
- return tags;
+ if (![0, 1, 4].includes(status)) return [];
+ const genderTag = obj.riderGender === 'female'
+  ? { key: 'gender', text: '仅限女生', tone: 'female' }
+  : obj.riderGender === 'male'
+   ? { key: 'gender', text: '仅限男生', tone: 'male' }
+   : { key: 'gender', text: '性别不限', tone: 'neutral' };
+ const upstairsTag = obj.upstairs === true
+  ? { key: 'upstairs', text: '需送上楼', tone: 'upstairs' }
+  : { key: 'upstairs', text: '不上楼', tone: 'neutral' };
+ return [genderTag, upstairsTag];
 }
 // 价格协商（仅快递代取）：骑手在取件前可申请调价，发布人同意或拒绝；提交取件凭证后锁定。
 const PRICE_ADJUST_MAX = 3;
 function priceAdjust(mail) {
  const obj = mail && mail.MAIL_OBJ || {}, adjust = mail && mail.MAIL_PRICE_ADJUST || null;
  const status = mail ? Number(mail.MAIL_STATUS) : -1;
- const empty = { visible: false, pending: false, canPropose: false, canRespond: false };
- if (!mail || (mail.MAIL_PAYMENT_MODE === 'wechat' || mail.MAIL_PAYMENT_MODE === 'adapay') || (obj.serviceType || 'take') !== 'take' || !(mail.mypost || mail.myaccept)) return empty;
+ const empty = { visible: false, pending: false, awaitingPayment: false, canPropose: false, canRespond: false, canPaySupplement: false, canCancelSupplement: false, supplementPaidText: '' };
+ if (!mail || mail.MAIL_PAYMENT_MODE === 'wechat' || (obj.serviceType || 'take') !== 'take' || !(mail.mypost || mail.myaccept)) return empty;
  const money = cents => (Number(cents) / 100).toFixed(2);
  const used = Number(adjust && adjust.count || 0);
  const pending = !!adjust && adjust.status === 'pending' && status === 1;
- const canPropose = !!mail.myaccept && status === 1 && !pending && used < PRICE_ADJUST_MAX;
- const info = adjust ? { from: money(adjust.from), to: money(adjust.to), reason: adjust.reason || '' } : {};
+ const awaitingPayment = !!adjust && adjust.status === 'awaiting_payment' && status === 1;
+ const canPropose = !!mail.myaccept && status === 1 && !pending && !awaitingPayment && used < PRICE_ADJUST_MAX
+  && (mail.MAIL_PAYMENT_MODE !== 'adapay' || Number(mail.MAIL_PAY_STATUS) === 1);
+ const info = adjust ? { from: money(adjust.from), to: money(adjust.to), delta: money(adjust.delta || (Number(adjust.to) - Number(adjust.from))), reason: adjust.reason || '', payNo: adjust.payNo || '' } : {};
+ const supplements = Array.isArray(mail.MAIL_SUPPLEMENT_PAYMENTS) ? mail.MAIL_SUPPLEMENT_PAYMENTS : [];
+ const supplementPaid = supplements.filter(x => x && ['paid', 'settled'].includes(x.status)).reduce((sum, x) => sum + Number(x.amount || 0), 0);
  let tone = '', title = '', note = '';
  if (pending) {
   tone = 'pending';
   title = mail.mypost ? '骑手申请调整费用' : '调价申请等待发布人确认';
-  note = mail.mypost ? '同意后本单费用改为新价格；拒绝则仍按原价' : '发布人处理前也可以先取件，但提交取件凭证会自动撤回申请';
+  note = mail.mypost
+   ? (mail.MAIL_PAYMENT_MODE === 'adapay' ? '同意后需另付一笔补差价 ¥' + info.delta + '，两笔合并显示在本单；拒绝则仍按原价' : '同意后本单费用改为新价格；拒绝则仍按原价')
+   : '发布人处理前也可以先取件，但提交取件凭证会自动撤回申请';
+ } else if (awaitingPayment) {
+  tone = 'pending';
+  title = mail.mypost ? '待支付补差价 ¥' + info.delta : '发布人已同意，待支付补差价';
+  note = mail.mypost ? '完成补差价支付后合计费用将更新为 ¥' + info.to + '；也可取消本次加价' : '等待发布人完成补差价 ¥' + info.delta + '，请稍候再取件';
  } else if (adjust && adjust.status === 'agreed') {
   tone = 'agreed'; title = '发布人已同意调价'; note = '本单费用已调整为 ¥' + info.to;
  } else if (adjust && adjust.status === 'rejected') {
   tone = 'rejected'; title = '发布人未同意调价'; note = '本单仍按 ¥' + info.from + ' 计费' + (mail.myaccept ? '；如有疑问可联系发布人或提交异常' : '');
  } else if (adjust && adjust.status === 'withdrawn') {
-  tone = 'withdrawn'; title = '调价申请已撤回'; note = '骑手已提交取件凭证，本单按 ¥' + info.from + ' 计费';
+  tone = 'withdrawn'; title = '调价申请已撤回'; note = '骑手已提交取件凭证或状态已变更，本单按 ¥' + info.from + ' 计费';
  }
- return { visible: !!tone || canPropose, tone, title, note, pending, canPropose, canRespond: pending && !!mail.mypost,
+ return { visible: !!tone || canPropose, tone, title, note, pending, awaitingPayment, canPropose,
+  canRespond: pending && !!mail.mypost,
+  canPaySupplement: awaitingPayment && !!mail.mypost,
+  canCancelSupplement: awaitingPayment && !!mail.mypost,
+  supplementPaidText: status !== 0 && supplementPaid > 0 ? money(supplementPaid) : '',
   hasRecord: !!tone, left: Math.max(0, PRICE_ADJUST_MAX - used), ...info };
+}
+function modifyRequest(mail) {
+ const req = mail && mail.MAIL_MODIFY_REQUEST || null;
+ const status = mail ? Number(mail.MAIL_STATUS) : -1;
+ if (!mail || !(mail.mypost || mail.myaccept) || !req || !req.status) {
+  return { visible: false, pending: false, canRespond: false };
+ }
+ const pending = req.status === 'pending' && status === 1;
+ let tone = '', title = '', note = '';
+ if (pending) {
+  tone = 'pending';
+  title = mail.myaccept ? '发布者申请跨驿站改址' : '跨驿站改址等待骑手确认';
+  note = mail.myaccept ? '该修改不在同一个驿站，同意后继续履约，不同意将自动释放订单' : '已通知骑手，若骑手不同意将自动释放订单回到待接单';
+ } else if (req.status === 'agreed') {
+  tone = 'agreed'; title = '骑手已同意跨驿站改址'; note = req.summary || '订单已按新地址继续履约';
+ } else if (req.status === 'rejected') {
+  tone = 'rejected'; title = '骑手未同意改址，订单已释放'; note = req.summary || '订单已按新地址恢复待接单';
+ } else if (req.status === 'withdrawn') {
+  tone = 'withdrawn'; title = '跨驿站改址申请已撤回'; note = '订单状态已变化';
+ }
+ return { visible: !!tone, pending, tone, title, note, summary: req.summary || '', oldPickup: req.oldPickup || '', newPickup: req.newPickup || '', canRespond: pending && !!mail.myaccept };
 }
 // 订单结束后 10 天清理凭证：已清理显示日期，已结束未清理显示预告，其余状态不显示。
 // 平台抽成：在线支付订单完成后骑手实得跑腿费的 90%（按分向下取整），与云端结算一致。
@@ -154,7 +200,14 @@ const COMMISSION_RATE = 10;
 function commission(mail) {
  const total = Number(mail && mail.MAIL_TOTAL_FEE);
  if (!mail || !['wechat', 'adapay'].includes(mail.MAIL_PAYMENT_MODE) || !Number.isSafeInteger(total) || total < 1) return { visible: false };
- const net = Math.floor(total * (100 - COMMISSION_RATE) / 100);
+ const supplements = Array.isArray(mail.MAIL_SUPPLEMENT_PAYMENTS) ? mail.MAIL_SUPPLEMENT_PAYMENTS.filter(x => x && ['paid', 'settled'].includes(x.status) && Number.isSafeInteger(x.amount) && x.amount > 0) : [];
+ let net = 0;
+ if (mail.MAIL_PAYMENT_MODE === 'adapay' && supplements.length) {
+  const base = Number(mail.MAIL_BASE_FEE) || Math.max(0, total - supplements.reduce((s, x) => s + x.amount, 0));
+  net = Math.floor(base * (100 - COMMISSION_RATE) / 100) + supplements.reduce((s, x) => s + Math.floor(x.amount * (100 - COMMISSION_RATE) / 100), 0);
+ } else {
+  net = Math.floor(total * (100 - COMMISSION_RATE) / 100);
+ }
  // 只展示骑手到手金额，不在界面上突出扣费；发布者看到的是「骑手到手」。
  return { visible: true, rate: COMMISSION_RATE, gross: (total / 100).toFixed(2), net: (net / 100).toFixed(2), cut: ((total - net) / 100).toFixed(2), label: mail.mypost ? '骑手到手' : '到手' };
 }
@@ -195,7 +248,7 @@ function detail(mail, now = Date.now()) {
  const contactName = contactHidden ? '匿名用户' : participant ? (mail.mypost ? mail.acceptUser && mail.acceptUser.USER_NAME : obj.poster) : '';
  let primary = 'orders', primaryLabel = '返回订单列表';
  if (participant && mail.mypost && status === -1) { primary = 'pay'; primaryLabel = '微信支付并发布'; }
- else if (participant && mail.mypost && status === 0 && !expired && mail.MAIL_PAYMENT_MODE === 'offline') { primary = 'edit'; primaryLabel = '编辑订单'; }
+ else if (participant && mail.mypost && status === 0 && !expired && ['offline','wechat','adapay'].includes(mail.MAIL_PAYMENT_MODE)) { primary = 'edit'; primaryLabel = '编辑订单'; }
  else if (participant && mail.myaccept && status === 1) { primary = 'pickup'; primaryLabel = serviceType === 'buy' ? '已购齐' : '已取件'; }
  else if (participant && mail.myaccept && status === 4) { primary = 'deliver'; primaryLabel = '已送达'; }
  else if (participant && mail.myaccept && status === 2) { primary = 'remind'; primaryLabel = '提醒发布人收货'; }
@@ -204,7 +257,7 @@ function detail(mail, now = Date.now()) {
  else if (participant && status === 9) { primary = 'done'; primaryLabel = mail.mypost ? '已收货' : mail.myaccept ? '已送达' : '订单已完成'; }
  else if (canResolveException) { primary = 'resolve_exception'; primaryLabel = '处理异常订单'; }
  else if (phone) { primary = 'contact'; primaryLabel = mail.mypost ? '联系骑手' : '联系发布者'; }
- const actions = { overdue: '已超过预计送达时间', archive: '订单已归档', expire: '已超过接单截止时间', hold: '管理员已介入', resume: '配送已恢复', admin_cancel: '管理员已取消订单', admin_finish: '管理员已完结订单', publish: '订单已发布', accept: '骑手已接单', pickup: '骑手已取件，开始配送', edit: '订单信息已更新', deliver: '骑手已提交送达凭证', update_proof: '骑手已更新送达凭证', price_propose: '骑手申请调整费用', price_respond: '发布人已处理调价申请', finish: '已确认收货', confirm: '已确认收货', cancel: '订单已取消', exception: '已提交配送异常', resolve: '异常处理已更新', resolve_exception: '异常申请人已处理', media_purge: '凭证照片和视频已清理' };
+ const actions = { overdue: '已超过预计送达时间', overdue_reason: '骑手提交超时说明', overdue_penalty: '超时信誉分核验', archive: '订单已归档', expire: '已超过接单截止时间', hold: '管理员已介入', resume: '配送已恢复', admin_cancel: '管理员已取消订单', admin_finish: '管理员已完结订单', publish: '订单已发布', accept: '骑手已接单', pickup: '骑手已取件，开始配送', edit: '订单信息已更新', modify: '发布者已修改订单信息', modify_propose: '发布者申请跨驿站改址', modify_agree: '骑手同意跨驿站改址', modify_reject: '骑手未同意改址，订单已释放', release: '订单已释放回待接单', deliver: '骑手已提交送达凭证', update_proof: '骑手已更新送达凭证', price_propose: '骑手申请调整费用', price_respond: '发布人已处理调价申请', price_paid: '发布人已完成补差价', finish: '已确认收货', confirm: '已确认收货', cancel: '订单已取消', exception: '已提交配送异常', resolve: '异常处理已更新', resolve_exception: '异常申请人已处理', media_purge: '凭证照片和视频已清理' };
  const history = mail.mypost && Array.isArray(mail.MAIL_HISTORY) ? mail.MAIL_HISTORY.filter(x => x && typeof x === 'object').map((x, i) => ({
   id: x.id || String(i), title: actions[x.action] || '订单状态已更新', note: x.note || '',
   actor: x.actor === 'admin' ? '管理员' : x.actor === 'poster' ? '发布者' : x.actor === 'rider' ? '骑手' : '系统', time: time(x.at) || '时间待确认'
@@ -226,15 +279,19 @@ function detail(mail, now = Date.now()) {
   step: orderProgress.step, showProgress: orderProgress.visible, steps: orderProgress.steps, deliveryAddress: Address.formatOrderAddress(mail),
   phone: phone || '', phoneDisplay: maskPhone(phone), contactName: contactName || (mail.mypost ? (status === 0 && !expired ? '等待骑手接单' : '暂无骑手信息') : '发布者'), contactRole: mail.mypost ? '接单骑手' : '订单发布者',
   createdAt: time(mail.MAIL_ADD_TIME), endAt: time(mail.MAIL_END_TIME) || time(mail.end2), expectAt: expectSpan(mail), dueAt: time(mail.MAIL_DUE_TIME), deliveredAt: time(mail.MAIL_DELIVERED_TIME),
-  requirementText: requirementText(mail), commission: commission(mail), mediaPurge: mediaPurgeNotice(mail), priceAdjust: priceAdjust(mail), tipText: serviceType === 'take' && Number(obj.tip) > 0 ? '含上楼费 ¥' + Number(obj.tip) : '',
+  requirementText: requirementText(mail), commission: commission(mail), mediaPurge: mediaPurgeNotice(mail), priceAdjust: priceAdjust(mail), modifyRequest: modifyRequest(mail), tipText: serviceType === 'take' && Number(obj.tip) > 0 ? '含上楼费 ¥' + Number(obj.tip) : '',
   autoConfirmAt: time(mail.MAIL_AUTO_CONFIRM_AT), autoConfirmed: mail.MAIL_AUTO_CONFIRMED === true,
+  overdueDelivery: mail.MAIL_OVERDUE_DELIVERY && mail.MAIL_OVERDUE_DELIVERY.reason ? { overdueMinutes: Number(mail.MAIL_OVERDUE_DELIVERY.overdueMinutes) || 0, reason: mail.MAIL_OVERDUE_DELIVERY.reason } : null,
+  overduePenalty: mail.MAIL_OVERDUE_PENALTY && typeof mail.MAIL_OVERDUE_PENALTY === 'object' ? { deduct: Number(mail.MAIL_OVERDUE_PENALTY.deduct) || 0, reason: mail.MAIL_OVERDUE_PENALTY.reason || '' } : null,
+  deliverOverdue: status === 4 && Number(mail.MAIL_DUE_TIME) > 0 && now > Number(mail.MAIL_DUE_TIME),
+  canExplainOverdue: !!(participant && mail.myaccept && mail.overdue && [1, 3, 4].includes(status)),
   deliveryMode: mail.MAIL_DELIVERY_PROOF && mail.MAIL_DELIVERY_PROOF.mode || '', deliveryModeLabel: mail.MAIL_DELIVERY_PROOF && mail.MAIL_DELIVERY_PROOF.mode === 'face' ? '当面交付' : mail.MAIL_DELIVERY_PROOF ? '放置指定位置' : '',
   proofVideo: mail.MAIL_MEDIA && mail.MAIL_MEDIA.proofVideo && mail.MAIL_MEDIA.proofVideo[0] || '',
   pickupProof: mail.MAIL_PICKUP_PROOF ? { note: mail.MAIL_PICKUP_PROOF.note || '', at: time(mail.MAIL_PICKUP_PROOF.at), images: mail.MAIL_MEDIA && mail.MAIL_MEDIA.pickupProof || [], video: mail.MAIL_MEDIA && mail.MAIL_MEDIA.pickupVideo && mail.MAIL_MEDIA.pickupVideo[0] || '' } : null,
   // 已送达待确认时不再暴露发布人电话，改为站内提醒。
   hideContactCall: !!(mail.myaccept && status === 2), contactHidden,
   canUpdateProof: !!mail.myaccept && status === 2 && !!mail.MAIL_DELIVERY_PROOF, proofUpdatedAt: time(mail.MAIL_DELIVERY_PROOF && mail.MAIL_DELIVERY_PROOF.updatedAt),
-  primary, primaryLabel, receipt: receipt(mail, now), history, exceptionGuidance: participant && [1, 2, 3, 4].includes(status), exceptionAfterPickup: Number(mail.MAIL_PICKUP_TIME) > 0 || [2, 4].includes(status), canException: participant && [1, 2, 4].includes(status), canResolveException, canCancel: !(mail.MAIL_PICKUP_TIME > 0) && !!(!!mail.mypost && [-1,0].includes(status) || participant && (status === 1 || status === 3 && mail.MAIL_EXCEPTION && mail.MAIL_EXCEPTION.previousStatus === 1 && mail.MAIL_EXCEPTION.reason !== '管理员介入'))
+  primary, primaryLabel, receipt: receipt(mail, now), history, exceptionGuidance: participant && [1, 2, 3, 4].includes(status), exceptionAfterPickup: Number(mail.MAIL_PICKUP_TIME) > 0 || [2, 4].includes(status), canException: participant && [1, 2, 4].includes(status), canResolveException, canModifyInfo: !!(mail.mypost && [1, 4].includes(status) && !(mail.MAIL_MODIFY_REQUEST && mail.MAIL_MODIFY_REQUEST.status === 'pending')), canRelease: !(mail.MAIL_PICKUP_TIME > 0) && participant && (status === 1 || status === 3 && mail.MAIL_EXCEPTION && mail.MAIL_EXCEPTION.previousStatus === 1 && mail.MAIL_EXCEPTION.reason !== '管理员介入'), cancelRequiresReason: ![-1, 0].includes(status), canCancel: !(mail.MAIL_PICKUP_TIME > 0) && !!(!!mail.mypost && [-1,0].includes(status) || participant && (status === 1 || status === 3 && mail.MAIL_EXCEPTION && mail.MAIL_EXCEPTION.previousStatus === 1 && mail.MAIL_EXCEPTION.reason !== '管理员介入'))
  };
 }
-module.exports = { COMMISSION_RATE, time, service, receipt, progress, detail, requirementText, requirementTags, priceAdjust, commission, mediaPurgeNotice, deliveryAddress: Address.formatOrderAddress };
+module.exports = { COMMISSION_RATE, time, service, receipt, progress, detail, requirementText, requirementTags, priceAdjust, modifyRequest, commission, mediaPurgeNotice, deliveryAddress: Address.formatOrderAddress };

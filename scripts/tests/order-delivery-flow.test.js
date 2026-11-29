@@ -309,17 +309,16 @@ test('proof entry is a single control and photo or video are mutually exclusive 
  assert.equal(empty.stored().MAIL_STATUS, 1);
 });
 
-test('order cards carry status-aware requirement tags and stay empty for default orders', async () => {
+test('order cards always show explicit gender and upstairs requirement tags for active take orders', async () => {
  const h = await harness();
  Object.assign(h.stored().MAIL_OBJ, { riderGender: 'female', upstairs: true });
  const list = h.mount('order/index/order_index', { tab: 1 });
  list.onShow(); await list._syncOrders();
- // 「我的接单」里的订单已被接取：性别要求已在接单时校验，只剩送上楼提醒。
- assert.deepEqual(list.data.dataList.list[0].requirementTags.map(tag => tag.text), ['需送上楼']);
+ assert.deepEqual(list.data.dataList.list[0].requirementTags.map(tag => tag.text), ['仅限女生', '需送上楼']);
 
  const plain = await harness();
  Object.assign(plain.stored().MAIL_OBJ, { riderGender: 'any', upstairs: false });
  const list2 = plain.mount('order/index/order_index', { tab: 1 });
  list2.onShow(); await list2._syncOrders();
- assert.deepEqual(list2.data.dataList.list[0].requirementTags, []);
+ assert.deepEqual(list2.data.dataList.list[0].requirementTags.map(tag => tag.text), ['性别不限', '不上楼']);
 });

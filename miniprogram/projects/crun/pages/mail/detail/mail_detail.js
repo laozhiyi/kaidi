@@ -12,6 +12,10 @@ function invalidateOrderLists() {
  if (!wx.removeStorageSync) return;
  for (const key of ['order-mail-take', 'order-mail-mine']) wx.removeStorageSync(key.toUpperCase() + '_LIST');
 }
+function replaceOrNavigate(url) {
+ if (typeof wx.redirectTo === 'function') wx.redirectTo({ url, fail: () => wx.navigateTo({ url }) });
+ else wx.navigateTo({ url });
+}
 
 Page({
 	data: {
@@ -154,14 +158,17 @@ Page({
   } catch (error) { if (this._visible) Ops.error(error); }
   finally { if (!this._unloaded) this.setData({ favoriteBusy: false }); }
  },
- bindBackOrders() { wx.switchTab({ url: '/projects/crun/pages/order/index/order_index' }); },
+ bindBackOrders() { if (typeof wx.setStorageSync === 'function') wx.setStorageSync('crun-order-tab', 0); wx.switchTab({ url: '/projects/crun/pages/order/index/order_index' }); },
  bindServiceHelpTap() { const mail = this.data.mail; require('../../../biz/customer_service_biz.js').openCustomerService(mail && (mail.mypost || mail.myaccept) ? this.data.id : ''); },
  bindCopyOrderTap() { const mail = this.data.mail; if (mail) wx.setClipboardData({ data: String(mail.MAIL_ID || mail._id) }); },
  bindNoticeTap() { if(this.data.mail && (this.data.mail.MAIL_PAYMENT_MODE === 'wechat' || this.data.mail.MAIL_PAYMENT_MODE === 'adapay')) return wx.showModal({title:'微信支付说明',content:'跑腿费已通过平台微信支付收取，请勿重复向发布者收取跑腿费。',showCancel:false}); wx.showModal({ title: '结算核对说明', content: '本单结算方式待核对，请通过「我的 · 意见反馈」核对支付与退款记录，勿重复向对方转账。', showCancel: false, confirmText: '我知道了' }); },
- bindManageTap() { if (this.data.detailUI && this.data.detailUI.participant) wx.navigateTo({ url: '../my_detail/mail_my_detail?id=' + this.data.id }); },
- // 价格协商按钮只在「我的订单详情」中渲染；公共详情页统一转去处理。
+ bindManageTap() { if (this.data.detailUI && this.data.detailUI.participant) replaceOrNavigate('../my_detail/mail_my_detail?id=' + encodeURIComponent(this.data.id)); },
+ // 价格协商与跨驿站改址按钮只在「我的订单详情」中渲染；公共详情页统一转去处理。
  bindPriceRespond() { return this.bindManageTap(); },
+ bindPaySupplementTap() { return this.bindManageTap(); },
+ bindModifyRespond() { return this.bindManageTap(); },
  bindOpenPriceSheet() { return this.bindManageTap(); },
+ bindPanel() { return this.bindManageTap(); },
  async bindAcceptTap() {
   const mail = this.data.mail;
   if (this.data.isLoad !== true || !mail || !mail._id || !mail.canAccept || this._accepting) return;
@@ -199,7 +206,7 @@ Page({
  },
  bindUpdateProofTap() {
   if (!this._visible || this.data.isLoad !== true || this.data.errorMessage || this.data.accepting || !this.data.detailUI || !this.data.detailUI.canUpdateProof) return;
-  wx.navigateTo({ url: '../my_detail/mail_my_detail?id=' + encodeURIComponent(this.data.id) + '&panel=update_proof' });
+  replaceOrNavigate('../my_detail/mail_my_detail?id=' + encodeURIComponent(this.data.id) + '&panel=update_proof');
  },
  bindCallTap() { const ui = this.data.detailUI; if (ui && ui.participant && ui.phone) wx.makePhoneCall({ phoneNumber: String(ui.phone) }); },
  bindCopyCodeTap(e) { const mail = this.data.mail; if (!mail || !mail.canSeeCode) return; const index = e && e.currentTarget.dataset.index; const item = index != null && this.data.detailUI && this.data.detailUI.pickupItems[index]; const code = index != null ? item && item.code : mail.code; if (code) wx.setClipboardData({ data: String(code) }); },

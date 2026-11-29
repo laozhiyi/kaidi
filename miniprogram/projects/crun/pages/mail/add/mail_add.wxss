@@ -168,6 +168,25 @@
 @media (max-width: 360px) { .publish-page .pub-hero-title { font-size: 38rpx; } .publish-page .pub-hero-symbol { width: 84rpx; height: 84rpx; font-size: 52rpx; } .publish-page .pub-submit { width: 310rpx; font-size: 28rpx; } }
 
 .publish-page .pub-deadline-card { margin-top: 2rpx; }
+.publish-page .pub-cutoff-inline { display:flex; align-items:center; justify-content:space-between; gap:16rpx; padding:12rpx 0; }
+.publish-page .pub-cutoff-copy { flex:1; min-width:0; }
+.publish-page .pub-cutoff-trigger { flex-shrink:0; }
+.pub-confirm-mask { position:fixed; inset:0; z-index:20500; display:flex; align-items:center; justify-content:center; padding:32rpx; background:rgba(15,23,42,.5); }
+.pub-confirm-modal { width:100%; max-height:84vh; display:flex; flex-direction:column; box-sizing:border-box; padding:30rpx 28rpx 26rpx; border-radius:26rpx; background:#fff; box-shadow:0 24rpx 52rpx rgba(15,23,42,.22); }
+.pub-confirm-head { flex-shrink:0; margin-bottom:18rpx; }
+.pub-confirm-title { font-size:33rpx; font-weight:700; color:#1f2f46; }
+.pub-confirm-sub { margin-top:6rpx; font-size:24rpx; color:#7b8ba1; }
+.pub-confirm-body { flex:0 1 auto; max-height:48vh; padding:12rpx 0; border-top:1rpx solid #edf1f6; border-bottom:1rpx solid #edf1f6; }
+.pub-confirm-row { display:flex; align-items:flex-start; justify-content:space-between; gap:20rpx; padding:12rpx 0; font-size:25rpx; line-height:1.55; }
+.pub-confirm-label { flex-shrink:0; width:136rpx; color:#7b8ba1; }
+.pub-confirm-val { flex:1; min-width:0; color:#24344c; text-align:right; white-space:pre-wrap; word-break:break-all; }
+.pub-confirm-fee { flex-shrink:0; display:flex; align-items:baseline; justify-content:space-between; padding:18rpx 4rpx 6rpx; }
+.pub-confirm-fee-label { font-size:24rpx; color:#62748b; }
+.pub-confirm-fee-num { font-size:38rpx; font-weight:700; color:#397bc8; }
+.pub-confirm-actions { flex-shrink:0; display:flex; gap:18rpx; margin-top:20rpx; }
+.publish-page .pub-confirm-btn { flex:1; min-height:86rpx; margin:0; padding:0 16rpx; border-radius:16rpx; font-size:28rpx; font-weight:600; display:flex; align-items:center; justify-content:center; }
+.publish-page .pub-confirm-btn-cancel { background:#f1f5f9; color:#52647d; }
+.publish-page .pub-confirm-btn-ok { flex:1.5; background:#397bc8; color:#fff; }
 .publish-page .pub-price-editor { display:flex; flex-direction:row; align-items:center; justify-content:space-between; gap:20rpx; min-width:0; }
 .publish-page .pub-price-editor > .pub-view:first-child { flex:1; min-width:0; text-align:left; }
 .publish-page .pub-price-title { color:#2f415c; font-size:26rpx; font-weight:600; }
@@ -234,6 +253,7 @@
 .publish-page .pub-package-custom-price .pub-package-price-value { padding:0 12rpx; background:#fff; border-radius:8rpx; }
 .publish-page .pub-price-symbol { flex-shrink:0; color:#254e7f; font-size:24rpx; font-weight:600; }
 .publish-page .pub-package-custom-price .pub-input { padding:0; background:transparent; font-size:28rpx; font-weight:600; }
+.publish-page .pub-modify-warn { margin-bottom:24rpx; padding:22rpx 24rpx; border-radius:20rpx; background:#fff4e4; color:#a96314; font-size:24rpx; line-height:1.65; }
 
 
 /* Keep the reason beside its target, with more than color alone. */

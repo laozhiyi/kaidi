@@ -78,3 +78,4 @@
  <view wx:if="{{account.opened && mode !== 'change' && account.consentCurrent}}" class="settlement-document-links"><button class="settlement-document-link" data-kind="rules" bindtap="bindDocument">骑手服务与结算协议</button><button class="settlement-document-link" data-kind="privacy" bindtap="bindDocument">实名与结算信息处理说明</button></view>
  </block>
 </view>
+<message-popup />

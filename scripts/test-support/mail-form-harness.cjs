@@ -28,7 +28,7 @@ function makeProfile(address = '1栋101室') {
 }
 
 function harness(options = {}) {
-  const modules = new Map(), definitions = new Map(), errors = [], commands = [], modals = [];
+  const modules = new Map(), definitions = new Map(), errors = [], commands = [], modals = [], navigations = [];
   let profile = options.profile === undefined ? makeProfile() : options.profile;
   const config = { enabled: true, paymentMode: options.paymentMode || 'offline', smallPrice: 1.5, mediumPrice: 3, largePrice: 5,
     maxPackages: 10, campuses: ['育才校区'], enforceBusinessHours: false, offlineNotice: '线下结算',
@@ -49,7 +49,10 @@ function harness(options = {}) {
     }
   };
   const wx = { setNavigationBarTitle() {}, hideKeyboard() {}, showLoading() {}, hideLoading() {}, showToast() {},
-    showModal: data => modals.push(data), requestPayment: data => { (options.payments || []).push(data); data.success(); }, stopPullDownRefresh() {}, navigateTo() {}, redirectTo() {},
+    showModal: data => modals.push(data), requestPayment: data => { (options.payments || []).push(data); data.success(); }, stopPullDownRefresh() {},
+    navigateTo: data => navigations.push({ method: 'navigateTo', url: data && data.url }),
+    redirectTo: data => navigations.push({ method: 'redirectTo', url: data && data.url }),
+    navigateBack: () => navigations.push({ method: 'navigateBack' }),
     getStorageSync() {}, setStorageSync() {}, removeStorageSync() {} };
   const stubs = {
     'miniprogram/helper/page_helper.js': pageHelper,
@@ -68,7 +71,7 @@ function harness(options = {}) {
     }
   };
   const context = vm.createContext({ wx, console: { log() {}, warn: (...args) => errors.push(args), error: (...args) => errors.push(args) },
-    setTimeout, clearTimeout, getApp: () => ({ globalData: {} }) });
+    setTimeout, clearTimeout, getApp: () => ({ globalData: {} }), getCurrentPages: () => options.currentPages || [] });
   function load(relative) {
     const file = path.resolve(root, relative), key = path.relative(root, file).replaceAll('\\', '/');
     if (Object.prototype.hasOwnProperty.call(stubs, key)) return stubs[key];
@@ -104,12 +107,12 @@ function harness(options = {}) {
     } else if (this.data.isLoad) engine = form(this.data.fields, this.data.formForms);
     if (callback) callback();
   };
-  return { page, form, load, instance, config, wx, errors, commands, modals, get engine() { return engine; },
+  return { page, form, load, instance, config, wx, errors, commands, modals, navigations, get engine() { return engine; },
     setProfile(value) { profile = copy(value); },
     getProfile() { return copy(profile); },
     async start() {
       if (embedded) { pageDef.lifetimes.attached.call(page); await flush(); }
-      else await page.onLoad(options.mail ? { id: options.mail._id } : { service: options.service });
+      else await page.onLoad(options.mail ? { id: options.mail._id, ...(options.mode ? { mode: options.mode } : {}) } : { service: options.service });
     },
     async show() {
       if (embedded) { pageDef.pageLifetimes.show.call(page); await flush(); }

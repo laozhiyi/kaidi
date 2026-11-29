@@ -54,3 +54,4 @@
     </form>
   </block>
 </view>
+<message-popup />

@@ -84,6 +84,11 @@ class PaymentService {
  async status(userId,id) {
   const order = await this.owned(userId,id);
   if (['wechat','adapay'].includes(order.MAIL_PAYMENT_MODE) && order.MAIL_PAY_NO) await this.reconcile(order.MAIL_PAY_NO);
+  if (order.MAIL_PAYMENT_MODE === 'adapay' && Array.isArray(order.MAIL_SUPPLEMENT_PAYMENTS)) {
+   for (const item of order.MAIL_SUPPLEMENT_PAYMENTS) {
+    if (item && item.payNo && ['pending', 'paid', 'refund_pending'].includes(item.status)) await this.reconcile(item.payNo);
+   }
+  }
   const row = await this.owned(userId,id);
   return {paid:row.MAIL_PAY_STATUS===1,published:row.MAIL_PAY_STATUS===1 && ![-1,99].includes(row.MAIL_STATUS),
    status:row.MAIL_STATUS,refundStatus:row.MAIL_REFUND_STATUS || ''};
@@ -233,7 +238,7 @@ class PaymentService {
     return {statusCode:204,body:''};
    }
    if (notice.type !== 'TRANSACTION.SUCCESS' || notice.data.trade_state !== 'SUCCESS' ||
-       !/^[a-f0-9]{32}$/.test(notice.data.out_trade_no)) return {statusCode:400,body:''};
+       !/^(?:[a-f0-9]{32}|MAIL[a-f0-9]{28})$/.test(notice.data.out_trade_no)) return {statusCode:400,body:''};
   } catch (_) { return {statusCode:401,body:''}; }
   try {
    await tenant.system(async () => {

@@ -124,4 +124,34 @@ function formatOrderAddress(mail) {
   return address && campus ? campus + ' · ' + address : address;
 }
 
-module.exports = { PHASES, PICKUP_STATIONS, DORM_PHASES, DORM_LABELS, configure, phaseOf, initialPlace, validPlace, otherPlaces, placeGroups, formatAddress, orderAddress, formatOrderAddress };
+function stationOf(pickupPoint, stations) {
+  const list = Array.isArray(stations) && stations.length ? stations : (PICKUP_STATIONS.length ? PICKUP_STATIONS : DEFAULT_STATIONS);
+  const text = clean(pickupPoint);
+  if (!text) return '';
+  const ordered = list.filter(s => s && clean(s.name)).slice().sort((a, b) => b.name.length - a.name.length);
+  const byName = ordered.find(s => text.startsWith(clean(s.name)));
+  if (byName) return clean(byName.name);
+  const byCourier = ordered.filter(s => Array.isArray(s.list) && s.list.some(k => {
+    const kw = clean(k);
+    return kw && (text === kw || text.includes(kw));
+  }));
+  return byCourier.length === 1 ? clean(byCourier[0].name) : '';
+}
+
+function isCrossStationPickup(oldPoints, newPoints, stations) {
+  const a = (Array.isArray(oldPoints) ? oldPoints : []).map(clean).filter(Boolean);
+  const b = (Array.isArray(newPoints) ? newPoints : []).map(clean).filter(Boolean);
+  if (a.length === b.length && a.every((v, i) => v === b[i])) return false;
+  if (a.length === b.length) {
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] === b[i]) continue;
+      const oldS = stationOf(a[i], stations), newS = stationOf(b[i], stations);
+      if (!oldS || !newS || oldS !== newS) return true;
+    }
+    return false;
+  }
+  const all = [...a, ...b].map(p => stationOf(p, stations));
+  return all.some(s => !s) || new Set(all).size > 1;
+}
+
+module.exports = { PHASES, PICKUP_STATIONS, DORM_PHASES, DORM_LABELS, configure, phaseOf, initialPlace, validPlace, otherPlaces, placeGroups, formatAddress, orderAddress, formatOrderAddress, stationOf, isCrossStationPickup };

@@ -16,3 +16,4 @@
     <view wx:if="{{list.length && !hasMore && !loading && !error}}" class="list-state">已显示全部记录</view>
   </view>
 </view>
+<message-popup />

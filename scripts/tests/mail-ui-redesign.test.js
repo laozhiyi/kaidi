@@ -227,13 +227,13 @@ test('order command locks before async login/upload and refuses actions not allo
  assert.equal(uploads, 1); assert.equal(p.data.busy, true); release(); await pending; assert.equal(commands, 1); assert.equal(p.data.busy, false);
 });
 
-test('delivery requirement text appears only for take orders with a non-default requirement', () => {
+test('delivery requirement text always shows gender and upstairs status for take orders', () => {
  const take = obj => ({ MAIL_OBJ: { serviceType: 'take', ...obj } });
- assert.equal(UI.requirementText(take({})), '');
- assert.equal(UI.requirementText(take({ riderGender: 'any', upstairs: false })), '');
- assert.equal(UI.requirementText(take({ riderGender: 'female' })), '仅限女生');
- assert.equal(UI.requirementText(take({ riderGender: 'male' })), '仅限男生');
- assert.equal(UI.requirementText(take({ upstairs: true })), '需送上楼');
+ assert.equal(UI.requirementText(take({})), '性别不限 · 不上楼');
+ assert.equal(UI.requirementText(take({ riderGender: 'any', upstairs: false })), '性别不限 · 不上楼');
+ assert.equal(UI.requirementText(take({ riderGender: 'female' })), '仅限女生 · 不上楼');
+ assert.equal(UI.requirementText(take({ riderGender: 'male' })), '仅限男生 · 不上楼');
+ assert.equal(UI.requirementText(take({ upstairs: true })), '性别不限 · 需送上楼');
  assert.equal(UI.requirementText(take({ riderGender: 'female', upstairs: true })), '仅限女生 · 需送上楼');
  assert.equal(UI.requirementText(take({ riderGender: 'male', upstairs: true })), '仅限男生 · 需送上楼');
  assert.equal(UI.requirementText({ MAIL_OBJ: { serviceType: 'send', riderGender: 'female', upstairs: true } }), '');
@@ -242,21 +242,71 @@ test('delivery requirement text appears only for take orders with a non-default 
  assert.equal(UI.requirementText(null), '');
  const mail = { ...base, MAIL_OBJ: { ...base.MAIL_OBJ, riderGender: 'female', upstairs: true } };
  assert.equal(UI.detail(mail, now).requirementText, '仅限女生 · 需送上楼');
- assert.equal(UI.detail({ ...base, MAIL_OBJ: { ...base.MAIL_OBJ, riderGender: 'any' } }, now).requirementText, '');
+ assert.equal(UI.detail({ ...base, MAIL_OBJ: { ...base.MAIL_OBJ, riderGender: 'any' } }, now).requirementText, '性别不限 · 不上楼');
 });
 
-test('card requirement tags follow the order status', () => {
+test('card requirement tags show gender and upstairs for active pre-delivery statuses', () => {
  const order = (status, obj) => ({ MAIL_STATUS: status, MAIL_OBJ: { serviceType: 'take', riderGender: 'female', upstairs: true, ...obj } });
  const texts = mail => UI.requirementTags(mail).map(tag => tag.text);
  assert.deepEqual(texts(order(0)), ['仅限女生', '需送上楼']);
  assert.deepEqual(texts(order(0, { riderGender: 'male' })), ['仅限男生', '需送上楼']);
  assert.deepEqual(UI.requirementTags(order(0)).map(tag => tag.tone), ['female', 'upstairs']);
- assert.deepEqual(texts(order(1)), ['需送上楼']);
- assert.deepEqual(texts(order(4)), ['需送上楼']);
+ assert.deepEqual(texts(order(1)), ['仅限女生', '需送上楼']);
+ assert.deepEqual(texts(order(4)), ['仅限女生', '需送上楼']);
  assert.deepEqual(texts(order(2)), []);
  assert.deepEqual(texts(order(3)), []);
- assert.deepEqual(texts(order(0, { riderGender: 'any', upstairs: false })), []);
- assert.deepEqual(texts(order(0, { upstairs: false })), ['仅限女生']);
+ assert.deepEqual(texts(order(0, { riderGender: 'any', upstairs: false })), ['性别不限', '不上楼']);
+ assert.deepEqual(UI.requirementTags(order(0, { riderGender: 'any', upstairs: false })).map(tag => tag.tone), ['neutral', 'neutral']);
+ assert.deepEqual(texts(order(0, { upstairs: false })), ['仅限女生', '不上楼']);
  assert.deepEqual(texts({ MAIL_STATUS: 0, MAIL_OBJ: { serviceType: 'send', riderGender: 'female', upstairs: true } }), []);
  assert.deepEqual(UI.requirementTags(null), []);
+});
+
+test('detail navigation replaces public detail and resets order list tab when returning to orders', () => {
+ const storage = new Map([['crun-order-tab', 3]]), navs = [];
+ const wxStub = {
+  setStorageSync: (k, v) => storage.set(k, v),
+  switchTab: x => navs.push({ method: 'switchTab', url: x.url }),
+  redirectTo: x => navs.push({ method: 'redirectTo', url: x.url }),
+  navigateTo: x => navs.push({ method: 'navigateTo', url: x.url })
+ };
+ const pub = page('detail/mail_detail.js', {}, wxStub);
+ pub.setData({ id: 'ord1', isLoad: true, detailUI: { participant: true, canUpdateProof: true } });
+ pub._visible = true;
+ pub.bindManageTap();
+ pub.bindUpdateProofTap();
+ pub.bindBackOrders();
+ assert.deepEqual(navs.slice(0, 3), [
+  { method: 'redirectTo', url: '../my_detail/mail_my_detail?id=ord1' },
+  { method: 'redirectTo', url: '../my_detail/mail_my_detail?id=ord1&panel=update_proof' },
+  { method: 'switchTab', url: '/projects/crun/pages/order/index/order_index' }
+ ]);
+ assert.equal(storage.get('crun-order-tab'), 0);
+
+ storage.set('crun-order-tab', 3);
+ const mine = page('my_detail/mail_my_detail.js', {}, wxStub);
+ mine.bindBackOrders();
+ assert.equal(storage.get('crun-order-tab'), 0);
+ assert.deepEqual(navs[3], { method: 'switchTab', url: '/projects/crun/pages/order/index/order_index' });
+});
+
+test('post-accept modify routes to mail_add and modal confirm buttons stay on the left', () => {
+ const navs = [];
+ const mine = page('my_detail/mail_my_detail.js', {}, {
+  navigateTo: x => navs.push(x.url),
+  showActionSheet: opts => opts.success({ tapIndex: opts.itemList.indexOf('修改订单信息') })
+ });
+ mine.setData({ id: 'ord9', loading: false, error: false, detailUI: { participant: true, canModifyInfo: true } });
+ mine.bindMoreTap();
+ assert.deepEqual(navs, ['../add/mail_add?id=ord9&mode=modify']);
+
+ const detailWxml = fs.readFileSync(path.join(root, 'miniprogram/projects/crun/pages/mail/my_detail/mail_my_detail.wxml'), 'utf8');
+ assert.doesNotMatch(detailWxml, /modifySheet|bindOpenModifySheet|bindSubmitModify/);
+ const gateActions = detailWxml.match(/class="confirm-gate-actions">([\s\S]*?)<\/view><\/view><\/view>/g) || [];
+ assert.equal(gateActions.length, 2);
+ assert.ok(gateActions[0].indexOf('bindGateConfirm') < gateActions[0].indexOf('bindGateCancel'), 'confirmGate 确认在左');
+ assert.ok(gateActions[1].indexOf('bindPickupGateConfirm') < gateActions[1].indexOf('bindPickupGateCancel'), 'pickupGate 确定在左');
+
+ const popupWxml = fs.readFileSync(path.join(root, 'miniprogram/projects/crun/cmpts/message_popup/message_popup.wxml'), 'utf8');
+ assert.ok(popupWxml.indexOf('bindSubmitOverdue') < popupWxml.indexOf('bindOpen'), '超时弹窗提交按钮在左');
 });

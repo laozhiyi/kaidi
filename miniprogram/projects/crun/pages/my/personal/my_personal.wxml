@@ -11,3 +11,4 @@
   <button bindtap="bindLogoutTap" disabled="{{saving || phoneAuthorizing || loggingOut || cancellingAccount}}" class="profile-logout">退出登录</button>
   <button bindtap="bindCancelAccountTap" disabled="{{saving || phoneAuthorizing || loggingOut || cancellingAccount}}" class="profile-cancel-account">注销账户</button>
 </view>
+<message-popup />

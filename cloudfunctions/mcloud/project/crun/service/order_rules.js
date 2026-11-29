@@ -1,6 +1,7 @@
 'use strict';
 const AppError = require('../../../framework/core/app_error.js');
 const deliveryAddress = require('./delivery_address.js');
+const tenantDefaults = require('./tenant_defaults.js');
 const fail = message => { throw new AppError(message); };
 const ACTIVE = [1, 2, 3, 4];
 const LABELS = { '-1':'待支付', 0: '待接单', 1: '已接单', 2: '待收货', 3: '异常处理中', 4: '已取件', 9: '已完成', 99: '已取消' };
@@ -68,12 +69,12 @@ function validateForms(forms, config, now) {
   if (tipFee) { totalFee += tipFee; obj.price = totalFee / 100; }
  }
  if (!Number.isSafeInteger(totalFee) || totalFee < 1 || totalFee > 1000000) fail('本单合计（跑腿费加上楼费）须在1至10000元之间，请调整跑腿费');
- // 接单截止固定为最晚送达前 10 分钟，暂不接受自行设置。
+ // 接单截止允许发布者直接设置；仅传期待送达时间段时默认设为最晚送达前 10 分钟。
  // 状态机只认 endTime。
  const deliveryMinutes = obj.urgent ? config.urgentMinutes : config.deliveryMinutes;
  const deliveryMs = (Number.isFinite(deliveryMinutes) && deliveryMinutes > 0 ? deliveryMinutes : 60) * 60000;
  const windowText = deliveryMs >= 3600000 ? Math.round(deliveryMs / 3600000 * 10) / 10 + ' 小时' : Math.round(deliveryMs / 60000) + ' 分钟';
- let endTime = now + 3 * 86400000, expectTime = endTime + deliveryMs, expectStart = expectTime;
+ let endTime = now + 3 * 86400000, expectTime = 0, expectStart = 0;
  if (input.formEnd) {
   // 「期待送达时间」是一个时间段：最早 ~ 最晚，精确到分钟。
   // 也接受旧客户端的单个时间点，此时区间起止相同。
@@ -86,13 +87,20 @@ function validateForms(forms, config, now) {
   if (expectEnd <= now + deliveryMs) fail('最晚送达时间至少要留出 ' + windowText + ' 的配送时间');
   if (expectEnd > now + 7 * 86400000) fail('期待送达时间须在未来7天内');
   expectStart = startAt; expectTime = expectEnd;
-  // 旧客户端传入的 endAt 也不覆盖系统截止时间。
   endTime = expectEnd - 10 * 60000;
   if (endTime <= now) fail('最晚送达时间须在当前时间10分钟后');
  }
- if (!Number.isFinite(expectTime) || expectTime <= now || expectTime > now + 7 * 86400000) fail('期待送达时间须在未来7天内');
- if (!Number.isFinite(expectStart) || expectStart <= now) fail('期待送达时间须在未来7天内');
- const normalized = Object.keys(obj).filter(k => !['imgUrl','imgUrls'].includes(k)).map(mark => ({ mark, title:mark, type:typeof obj[mark] === 'number' ? 'digit' : typeof obj[mark] === 'boolean' ? 'switch' : 'text', val:obj[mark] })); normalized.push({mark:'img',title:'相关图片',type:'image',val:obj.imgUrls}); if (input.formEnd) normalized.push({mark:'formEnd',title:'期待送达时间',type:'date',val:input.formEnd});
+ if (input.endAt) {
+  const rawEnd = text(input.endAt, '接单截止时间', 30, true);
+  const cutoff = wallTime(rawEnd);
+  if (!Number.isFinite(cutoff)) fail('接单截止时间不是有效日期与时间');
+  if (cutoff <= now) fail('接单截止时间须在未来');
+  if (cutoff > now + 7 * 86400000) fail('接单截止时间须在未来7天内');
+  if (expectTime > 0 && cutoff > expectTime) fail('接单截止时间不能晚于最晚送达时间');
+  endTime = cutoff;
+ }
+ if (!Number.isFinite(endTime) || endTime <= now || endTime > now + 7 * 86400000) fail('接单截止时间须在未来7天内');
+ const normalized = Object.keys(obj).filter(k => !['imgUrl','imgUrls'].includes(k)).map(mark => ({ mark, title:mark, type:typeof obj[mark] === 'number' ? 'digit' : typeof obj[mark] === 'boolean' ? 'switch' : 'text', val:obj[mark] })); normalized.push({mark:'img',title:'相关图片',type:'image',val:obj.imgUrls}); if (input.formEnd) normalized.push({mark:'formEnd',title:'期待送达时间',type:'date',val:input.formEnd}); if (input.endAt) normalized.push({mark:'endAt',title:'接单截止时间',type:'date',val:input.endAt});
  return { obj, forms:normalized, totalFee, endTime, expectTime, expectStart, schemaVersion:2,
   ruleSnapshot:{serviceType:obj.serviceType,pluginVersion:plugins.get(obj.serviceType).version,configVersion:config.version || 0,
    currency:'CNY',paymentMode:'offline',referenceFee:quote.referenceFee,totalFee,
@@ -114,7 +122,7 @@ function project(mail, userId, admin = false) {
  const myaccept = !!userId && mail.MAIL_ACCEPT_USER_ID === userId;
  const privateAccess = admin || mypost || myaccept;
  const keys = ['_id','MAIL_ID','MAIL_STATUS','MAIL_END_TIME','MAIL_EXPECT_TIME','MAIL_EXPECT_START','MAIL_ADD_TIME','MAIL_ACCEPT_TIME','MAIL_PICKUP_TIME','MAIL_OVER_TIME','MAIL_END_AT','MAIL_MEDIA_PURGED_AT','MAIL_TOTAL_FEE','MAIL_PAYMENT_MODE','MAIL_PAY_STATUS','MAIL_CATE_ID','MAIL_CATE_NAME','MAIL_DUE_TIME','MAIL_DELIVERED_TIME','MAIL_AUTO_CONFIRM_AT','MAIL_AUTO_CONFIRMED','MAIL_VERSION','MAIL_SCHEMA_VERSION','schoolId','campusId'];
- if (privateAccess) keys.push('MAIL_PRICE_ADJUST','MAIL_RULE_SNAPSHOT','MAIL_FORMS','MAIL_EXCEPTION','MAIL_DELIVERY_PROOF','MAIL_PICKUP_PROOF','MAIL_PAY_STATUS','MAIL_REFUND_STATUS','MAIL_CAN_REVIEW','MAIL_REVIEWED','MAIL_REVIEW_AUTO','MAIL_EARNINGS_STATUS');
+ if (privateAccess) keys.push('MAIL_BASE_FEE','MAIL_SUPPLEMENT_PAYMENTS','MAIL_PRICE_ADJUST','MAIL_MODIFY_REQUEST','MAIL_OVERDUE_DELIVERY','MAIL_OVERDUE_PENALTY','MAIL_RULE_SNAPSHOT','MAIL_FORMS','MAIL_EXCEPTION','MAIL_DELIVERY_PROOF','MAIL_PICKUP_PROOF','MAIL_PAY_STATUS','MAIL_REFUND_STATUS','MAIL_CAN_REVIEW','MAIL_REVIEWED','MAIL_REVIEW_AUTO','MAIL_EARNINGS_STATUS');
  if (admin || mypost) keys.push('MAIL_HISTORY');
  const out = {}; keys.forEach(k => { if (mail[k] !== undefined) out[k] = mail[k]; });
  // Preserve safe milestone times before private history is removed. Projection
@@ -131,14 +139,26 @@ function project(mail, userId, admin = false) {
   return Number.isFinite(at) && at > 0 && Number.isFinite(new Date(at).getTime()) ? at : 0;
  };
  const history = (Array.isArray(mail.MAIL_HISTORY) ? mail.MAIL_HISTORY : []).filter(item => item && typeof item === 'object');
+ const status = Number(mail.MAIL_STATUS);
+ let lastReleaseIndex = -1;
+ for (let i = history.length - 1; i >= 0; i--) {
+  if (['release', 'modify_reject'].includes(history[i].action)) { lastReleaseIndex = i; break; }
+ }
+ const cycleHistory = lastReleaseIndex >= 0 ? history.slice(lastReleaseIndex + 1) : history;
  out.MAIL_MILESTONES = {};
  for (const [field, actions] of [
   ['MAIL_ADD_TIME', ['publish']], ['MAIL_ACCEPT_TIME', ['accept']],
   ['MAIL_PICKUP_TIME', ['pickup']], ['MAIL_DELIVERED_TIME', ['deliver']],
   ['MAIL_OVER_TIME', ['confirm', 'finish', 'complete', 'admin_finish', 'resolve_complete']]
  ]) {
-  const events = history.filter(item => actions.includes(item.action) || field === 'MAIL_OVER_TIME' && item.action === 'resolve' && Number(item.status) === 9);
-  const event = events.find(item => recordedTime(item.at, true));
+  if (field !== 'MAIL_ADD_TIME' && status <= 0) {
+   if (mail[field] !== undefined) out[field] = 0;
+   out.MAIL_MILESTONES[field] = false;
+   continue;
+  }
+  const sourceHistory = field === 'MAIL_ADD_TIME' ? history : cycleHistory;
+  const events = sourceHistory.filter(item => actions.includes(item.action) || field === 'MAIL_OVER_TIME' && item.action === 'resolve' && Number(item.status) === 9);
+  const event = events.slice().reverse().find(item => recordedTime(item.at, true));
   const at = recordedTime(mail[field]) || (event ? recordedTime(event.at, true) : 0);
   if (mail[field] !== undefined || at) out[field] = at;
   // An event can prove an action even if its old timestamp is missing. Expose
@@ -166,6 +186,21 @@ function project(mail, userId, admin = false) {
   const { applicantUserId, resolvedBy, ...safeException } = out.MAIL_EXCEPTION;
   out.MAIL_EXCEPTION = safeException;
  }
+ if (privateAccess && out.MAIL_MODIFY_REQUEST && typeof out.MAIL_MODIFY_REQUEST === 'object') {
+  const req = out.MAIL_MODIFY_REQUEST;
+  out.MAIL_MODIFY_REQUEST = {
+   status: req.status || '', summary: req.summary || '',
+   oldPickup: req.oldPickup || '', newPickup: req.newPickup || '',
+   oldAddress2: req.oldAddress2 || '', newAddress2: req.newAddress2 || '',
+   at: req.at || 0, respondedAt: req.respondedAt || 0
+  };
+ }
+ if (privateAccess && Array.isArray(out.MAIL_SUPPLEMENT_PAYMENTS)) {
+  out.MAIL_SUPPLEMENT_PAYMENTS = out.MAIL_SUPPLEMENT_PAYMENTS.filter(item => item && typeof item === 'object').map(item => ({
+   payNo: item.payNo || '', amount: Number(item.amount) || 0, status: item.status || '', count: Number(item.count) || 0,
+   createdAt: Number(item.createdAt) || 0, paidAt: Number(item.paidAt) || 0
+  }));
+ }
  const progressMap = { 0: 0, 1: 1, 4: 2, 2: 3, 9: 4 };
  out.progressStep = progressMap[mail.MAIL_STATUS] === undefined || mail.MAIL_STATUS === 0 && mail.MAIL_END_TIME <= Date.now() ? -1 : progressMap[mail.MAIL_STATUS];
  // This identifies the current stage only; preceding milestones require their
@@ -173,4 +208,32 @@ function project(mail, userId, admin = false) {
  out.progressLabels = ['已发布', '已接单', obj.serviceType === 'buy' ? '已购齐' : '已取件', '已送达', '已完成'];
  return out;
 }
-module.exports = { ACTIVE, LABELS, SERVICES, MAX_IMAGES, MAX_VIDEOS, text, images, videos, wallTime, validateForms, requireOpen, project, fail };
+function stationOf(pickupPoint, pickupStations) {
+ const stations = Array.isArray(pickupStations) && pickupStations.length ? pickupStations : tenantDefaults.locations.pickupStations;
+ const text = String(pickupPoint || '').trim();
+ if (!text) return '';
+ const ordered = stations.filter(s => s && typeof s.name === 'string' && s.name.trim()).slice().sort((a, b) => b.name.length - a.name.length);
+ const byName = ordered.find(s => text.startsWith(s.name.trim()));
+ if (byName) return byName.name.trim();
+ const byCourier = ordered.filter(s => Array.isArray(s.list) && s.list.some(k => {
+  const kw = String(k || '').trim();
+  return kw && (text === kw || text.includes(kw));
+ }));
+ return byCourier.length === 1 ? byCourier[0].name.trim() : '';
+}
+function pickupChangedAcrossStation(oldPoints, newPoints, pickupStations) {
+ const a = (Array.isArray(oldPoints) ? oldPoints : []).map(x => String(x || '').trim()).filter(Boolean);
+ const b = (Array.isArray(newPoints) ? newPoints : []).map(x => String(x || '').trim()).filter(Boolean);
+ if (a.length === b.length && a.every((v, i) => v === b[i])) return false;
+ if (a.length === b.length) {
+  for (let i = 0; i < a.length; i++) {
+   if (a[i] === b[i]) continue;
+   const oldS = stationOf(a[i], pickupStations), newS = stationOf(b[i], pickupStations);
+   if (!oldS || !newS || oldS !== newS) return true;
+  }
+  return false;
+ }
+ const all = [...a, ...b].map(p => stationOf(p, pickupStations));
+ return all.some(s => !s) || new Set(all).size > 1;
+}
+module.exports = { ACTIVE, LABELS, SERVICES, MAX_IMAGES, MAX_VIDEOS, text, images, videos, wallTime, validateForms, requireOpen, project, fail, stationOf, pickupChangedAcrossStation };

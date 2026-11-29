@@ -7,23 +7,29 @@ const vm = require('node:vm');
 const { fixture } = require('../test-support/operations-fixture.cjs');
 const { concurrentTransactions } = require('../test-support/concurrent-transactions.cjs');
 
-test('acceptance cutoff is ten minutes before latest delivery and ignores custom cutoffs', async () => {
+test('acceptance cutoff honors valid publisher cutoff and enforces future/7-day bounds', async () => {
   const f = fixture();
   const now = Date.now(), minute = 60000;
   const format = at => new Date(at + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ');
   const start = Math.ceil((now + 30 * minute) / minute) * minute;
   const end = Math.ceil((now + 6 * 3600000) / minute) * minute;
-  const cutoff = end - 10 * minute;
-  const forms = endAt => [...f.forms(), { mark: 'formEnd', val: format(start) + ' ~ ' + format(end) },
-    ...(endAt === undefined ? [] : [{ mark: 'endAt', val: format(endAt) }])];
+  const legacyCutoff = end - 10 * minute;
+  const forms = (endAt, withFormEnd = true) => [
+    ...f.forms(),
+    ...(withFormEnd ? [{ mark: 'formEnd', val: format(start) + ' ~ ' + format(end) }] : []),
+    ...(endAt === undefined ? [] : [{ mark: 'endAt', val: format(endAt) }])
+  ];
   const id = await f.publish({ forms: forms() });
-  assert.equal(f.table('mail').get(id).MAIL_END_TIME, cutoff);
-  const custom = await f.publish({ forms: forms(cutoff), requestId: f.req('custom-cutoff') });
-  assert.equal(f.table('mail').get(custom).MAIL_END_TIME, cutoff);
-  const customLater = await f.publish({ forms: forms(cutoff + minute), requestId: f.req('late-cutoff') });
-  assert.equal(f.table('mail').get(customLater).MAIL_END_TIME, cutoff);
-  const customEarlier = await f.publish({ forms: forms(cutoff - 30 * minute), requestId: f.req('early-cutoff') });
-  assert.equal(f.table('mail').get(customEarlier).MAIL_END_TIME, cutoff);
+  assert.equal(f.table('mail').get(id).MAIL_END_TIME, legacyCutoff);
+
+  const customCutoff = Math.ceil((now + 90 * minute) / minute) * minute;
+  const directId = await f.publish({ forms: forms(customCutoff, false), requestId: f.req('direct-cutoff') });
+  assert.equal(f.table('mail').get(directId).MAIL_END_TIME, customCutoff);
+  assert.equal(f.table('mail').get(directId).MAIL_EXPECT_TIME, 0);
+
+  await assert.rejects(f.publish({ forms: forms(now - minute, false), requestId: f.req('past-cutoff') }), /未来/);
+  await assert.rejects(f.publish({ forms: forms(now + 8 * 86400000, false), requestId: f.req('far-cutoff') }), /7天/);
+  await assert.rejects(f.publish({ forms: forms(end + minute, true), requestId: f.req('after-expect') }), /不能晚于/);
 });
 
 test('unclaimed orders cancel at the fixed cutoff while accepted orders remain active', async () => {

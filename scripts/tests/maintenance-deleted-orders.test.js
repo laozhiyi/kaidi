@@ -40,8 +40,12 @@ for (const [mode, run] of Object.entries(runners)) {
       if (mode === 'scheduled') assert.equal(result.scanned, 2);
       else { assert.equal(result.expired, 1); assert.equal(result.overdue, 1); }
       const added = [...f.table('notification').values()].filter(row => !previous.has(row._id));
-      assert.equal(added.length, 3);
+      assert.equal(added.length, 2);
       assert.ok(added.every(row => live.some(order => order.id === row.orderId && order.action === row.action)));
+      const overdueNotices = added.filter(row => row.action === 'overdue');
+      assert.equal(overdueNotices.length, 1);
+      assert.equal(overdueNotices[0].userId, 'rider');
+      assert.equal(overdueNotices[0].title, '订单配送已超时');
       for (const { id, version, action } of removed) {
         const row = f.table('mail').get(id);
         assert.equal(row.MAIL_VERSION, version);

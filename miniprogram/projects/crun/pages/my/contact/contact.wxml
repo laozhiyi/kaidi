@@ -5,3 +5,4 @@
     <view wx:if="{{contactEditorVisible}}" class="profile-editor"><input value="{{contactDraft.name}}" placeholder="联系人姓名" bindinput="bindContactInput" data-field="name"/><input value="{{contactDraft.phone}}" type="number" placeholder="手机号码" bindinput="bindContactInput" data-field="phone"/><view class="profile-editor-actions"><button bindtap="bindCancelContact" disabled="{{collectionSaving}}">取消</button><button class="primary" bindtap="bindSaveContact" loading="{{collectionSaving}}" disabled="{{collectionSaving}}">{{collectionSaving ? '保存中' : '保存并关闭'}}</button></view></view>
   </view><view wx:if="{{loadError}}" class="profile-save-error">{{loadError}}<button class="profile-retry" bindtap="bindRetryLoad">重新加载</button></view><view wx:if="{{saveError}}" class="profile-save-error">{{saveError}}</view><view class="tab-bar-placeholder"></view>
 </view>
+<message-popup />

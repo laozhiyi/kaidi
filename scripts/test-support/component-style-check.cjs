@@ -11,6 +11,7 @@ const components = [
   'cmpts/public/img/img_upload_cmpt',
   'cmpts/public/rows/rows_cmpt',
   'projects/crun/cmpts/campus_selector/campus_selector',
+  'projects/crun/cmpts/message_popup/message_popup',
   'cmpts/public/car_number/car_number_cmpt',
   'projects/crun/pages/mail/add/mail_add_embedded',
   'custom-tab-bar/index'

@@ -283,7 +283,7 @@ async function publishTake(h) {
 
 const VALUABLE = '请勿在包裹中夹带现金、首饰、证件、数码产品等贵重物品。你已知晓该提醒，若因贵重物品产生丢失、损坏或纠纷，平台仅协助配合调查，不承担赔付责任。';
 
-test('online publishing shows only the valuables reminder, then pays without a payment notice', async () => {
+test('online publishing shows the valuables reminder and order confirmation modal, then pays without a payment notice', async () => {
  let paid = false;
  const payments = [], h = harness({ paymentMode: 'wechat', payments, payment: {
   'mail/payment_status': () => ({ status: paid ? 0 : -1, published: paid }), 'mail/payment_prepare': () => { paid = true; return { payment: {} }; } } });
@@ -292,9 +292,19 @@ test('online publishing shows only the valuables reminder, then pays without a p
  assert.equal(h.modals.length, 1);
  assert.deepEqual([h.modals[0].title, h.modals[0].content], ['贵重物品提醒', VALUABLE]);
  h.modals[0].success({ confirm: true });
- await flush();
- assert.equal(h.commands.length, 1, JSON.stringify(h.errors));
  await submit;
+ assert.equal(h.page.data.payConfirmVisible, true);
+ assert.ok(h.page.data.payConfirmSummary && h.page.data.payConfirmSummary.rows.length >= 4);
+ h.page.bindCancelPayConfirm();
+ assert.equal(h.page.data.payConfirmVisible, false);
+ assert.equal(h.commands.length, 0);
+
+ const resubmit = h.page.bindFormSubmit();
+ await flush();
+ assert.equal(h.page.data.payConfirmVisible, true);
+ await h.page.bindConfirmPaySubmit();
+ await resubmit;
+ assert.equal(h.commands.length, 1, JSON.stringify(h.errors));
  assert.equal(h.modals.length, 1, 'no payment notice after the valuables reminder');
  assert.equal(payments.length, 1);
  assert.deepEqual(h.errors, []);
@@ -354,4 +364,92 @@ test('each package price keeps at most two decimals without a 10 yuan cap, compl
  const wxml = fs.readFileSync(path.join(root, 'miniprogram/projects/crun/pages/mail/add/business_order_fields.wxml'), 'utf8');
  assert.match(wxml, /每件 1 元起步/);
  assert.match(wxml, /type="digit" maxlength="7"[^>]*bindinput="bindPackageItemInput" bindblur="bindPackagePriceBlur"/);
+});
+
+test('online publish resets embedded home form before navigating and standalone publish/edit avoids stacking stale pages', async () => {
+ let paid = false;
+ const payment = { 'mail/payment_status': () => ({ status: paid ? 0 : -1, published: paid }), 'mail/payment_prepare': () => { paid = true; return { payment: {} }; } };
+ const embedded = harness({ embedded: true, paymentMode: 'wechat', payments: [], payment });
+ await embedded.start();
+ embedded.page.bindPackageTap({ currentTarget: { dataset: { index: 0, step: 1 } } });
+ embedded.page.bindPackageItemInput({ currentTarget: { dataset: { index: 0, mark: 'pickupPoint' } }, detail: { value: '一期 · 菜鸟驿站' } });
+ embedded.page.bindPackageItemInput({ currentTarget: { dataset: { index: 0, mark: 'code' } }, detail: { value: '12-34' } });
+ const embeddedSubmit = embedded.page.bindFormSubmit();
+ await flush();
+ embedded.modals[0].success({ confirm: true });
+ await embeddedSubmit;
+ await embedded.page.bindConfirmPaySubmit();
+ assert.equal(embedded.page.data.totalCount, 0, 'embedded form resets before leaving home');
+ assert.equal(embedded.page.data.packageItems.length, 0);
+ assert.deepEqual(embedded.navigations, [{ method: 'navigateTo', url: '/projects/crun/pages/mail/my_detail/mail_my_detail?id=order-1' }]);
+
+ paid = false;
+ const standalone = harness({ embedded: false, paymentMode: 'adapay', payments: [], payment });
+ await standalone.start();
+ const { submit } = await publishTake(standalone);
+ standalone.modals[0].success({ confirm: true });
+ await submit;
+ await standalone.page.bindConfirmPaySubmit();
+ assert.deepEqual(standalone.navigations, [{ method: 'redirectTo', url: '/projects/crun/pages/mail/my_detail/mail_my_detail?id=order-1' }]);
+
+ const editing = harness({ currentPages: [
+  { route: 'projects/crun/pages/order/index/order_index' },
+  { route: 'projects/crun/pages/mail/my_detail/mail_my_detail' },
+  { route: 'projects/crun/pages/mail/add/mail_add' }
+ ] });
+ await editing.start();
+ editing.page.setData({ editId: 'ord-edit', mailId: 'ord-edit' });
+ editing.page._showMailList();
+ assert.deepEqual(editing.navigations, [{ method: 'navigateBack' }]);
+});
+
+test('accepted order modify mode reuses mail_add, detects cross-station pickup, and locks pickup after status 4', async () => {
+ const pastEnd = Date.now() - 3600000;
+ const accepted = {
+  _id: 'ord-mod-1',
+  MAIL_STATUS: 1,
+  MAIL_PAYMENT_MODE: 'adapay',
+  MAIL_BASE_FEE: 300,
+  MAIL_END_TIME: pastEnd,
+  mypost: true,
+  MAIL_OBJ: {
+   serviceType: 'take',
+   campus: '育才校区',
+   small: 1,
+   medium: 0,
+   large: 0,
+   price: '3.00',
+   address1: '一期 · 菜鸟驿站',
+   address2: '二期 1栋101室',
+   poster: '小林',
+   tel: '13800000000',
+   desc: '原备注',
+   packages: [{ type: 'small', price: '3.00', pickupPoint: '一期 · 菜鸟驿站', code: '12-34', note: '', images: [] }]
+  },
+  MAIL_MEDIA: { packages: [[]] },
+  MAIL_FORMS: []
+ };
+ const h = harness({ mail: accepted, mode: 'modify' });
+ await h.start();
+ assert.equal(h.page.data.modifyMode, true);
+ assert.equal(h.page.data.lockPricing, true);
+ assert.equal(h.page.data.lockPickup, false);
+ assert.equal(h.page.data.modifyCrossStation, false);
+ h.page.bindPackageItemInput({ currentTarget: { dataset: { index: 0, mark: 'pickupPoint' } }, detail: { value: '二期 · 顺丰' } });
+ assert.equal(h.page.data.modifyCrossStation, true);
+ h.page.bindMailInput({ currentTarget: { dataset: { mark: 'desc' } }, detail: { value: '放宿舍门口' } });
+ await h.page.bindFormSubmit();
+ assert.equal(h.commands.length, 1, JSON.stringify(h.errors));
+ assert.equal(h.commands[0].route, 'mail/modify');
+ assert.equal(h.commands[0].params.id, 'ord-mod-1');
+ assert.equal(h.commands[0].params.desc, '放宿舍门口');
+ assert.equal(h.commands[0].params.packages[0].pickupPoint, '二期 · 顺丰');
+
+ const picked = { ...accepted, _id: 'ord-mod-4', MAIL_STATUS: 4 };
+ const h4 = harness({ mail: picked, mode: 'modify' });
+ await h4.start();
+ assert.equal(h4.page.data.modifyMode, true);
+ assert.equal(h4.page.data.lockPickup, true);
+ h4.page.bindOpenPackagePickup({ currentTarget: { dataset: { id: h4.page.data.packageItems[0].id } } });
+ assert.equal(h4.page.data.packagePickupVisible, false);
 });

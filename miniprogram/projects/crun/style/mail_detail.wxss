@@ -81,7 +81,22 @@ page { background: #f3f6fb; }
 .delivery-page .od-rider-note { margin-top: 8rpx; }
 .delivery-page .od-empty-note { padding: 24rpx; border-radius: 16rpx; background: #f6f8fb; color: #92a0b2; font-size: 25rpx; }
 .delivery-page .od-alert, .delivery-page .od-media-error { display: flex; align-items: baseline; gap: 12rpx; padding: 20rpx 24rpx; border-radius: 16rpx; background: #fff4e4; color: #ae813f; font-size: 23rpx; line-height: 1.6; }
-.delivery-page .od-alert { margin-bottom: 22rpx; }
+.delivery-page .od-alert { margin-bottom: 22rpx; align-items: center; }
+.delivery-page .od-alert-copy { flex: 1; min-width: 0; }
+.delivery-page .od-alert-btn { flex-shrink: 0; padding: 8rpx 18rpx; border-radius: 12rpx; background: #fff; color: #b45309; font-size: 22rpx; font-weight: 600; }
+.delivery-page .od-pay-confirm { width: 100%; max-height: 82vh; display: flex; flex-direction: column; padding: 30rpx 28rpx 26rpx; border-radius: 26rpx; background: #fff; box-shadow: 0 24rpx 52rpx rgba(15,23,42,.22); }
+.delivery-page .od-pay-confirm-title { color: #1f2f46; font-size: 33rpx; font-weight: 700; }
+.delivery-page .od-pay-confirm-sub { margin-top: 6rpx; margin-bottom: 18rpx; color: #7b8ba1; font-size: 24rpx; }
+.delivery-page .od-pay-confirm-body { max-height: 46vh; padding: 12rpx 0; border-top: 1rpx solid #edf1f6; border-bottom: 1rpx solid #edf1f6; }
+.delivery-page .od-pay-confirm-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 20rpx; padding: 12rpx 0; font-size: 25rpx; line-height: 1.55; }
+.delivery-page .od-pay-confirm-label { flex-shrink: 0; width: 136rpx; color: #7b8ba1; }
+.delivery-page .od-pay-confirm-val { flex: 1; min-width: 0; color: #24344c; text-align: right; white-space: pre-wrap; word-break: break-all; }
+.delivery-page .od-pay-confirm-fee { display: flex; align-items: baseline; justify-content: space-between; padding: 18rpx 4rpx 6rpx; }
+.delivery-page .od-pay-confirm-fee-label { color: #62748b; font-size: 24rpx; }
+.delivery-page .od-pay-confirm-fee-num { color: #397bc8; font-size: 38rpx; font-weight: 700; }
+.delivery-page .od-pay-confirm-actions { display: flex; gap: 18rpx; margin-top: 20rpx; }
+.delivery-page .od-pay-confirm-cancel { width: auto; flex: 1; min-height: 86rpx; border-radius: 16rpx; font-size: 28rpx; font-weight: 600; display: flex; align-items: center; justify-content: center; }
+.delivery-page .od-pay-confirm-ok { width: auto; flex: 1.5; min-height: 86rpx; border-radius: 16rpx; font-size: 28rpx; }
 .delivery-page .od-media-error { margin-top: 20rpx; }
 .delivery-page .od-media-error text:nth-child(2) { flex: 1; min-width: 0; }
 .delivery-page .od-text-link { flex-shrink: 0; color: #5185c2; font-size: 23rpx; }
@@ -201,4 +216,7 @@ page { background: #f3f6fb; }
 .delivery-page .od-price-propose-note { margin-top: 4rpx; color: #8c9bb0; font-size: 23rpx; }
 .delivery-page .od-price-propose .od-price-btn { flex-shrink: 0; }
 .delivery-page .od-price-btn-warn { background: #fff1f0; color: #d4380d; }
+.delivery-page .od-modify-diff { display: flex; align-items: center; flex-wrap: wrap; gap: 10rpx; margin-top: 14rpx; font-size: 26rpx; }
+.delivery-page .od-modify-from { color: #8c9bb0; text-decoration: line-through; }
+.delivery-page .od-modify-to { color: #285b97; font-weight: 600; }
 .delivery-page .od-fee-tip { margin-left: 12rpx; padding: 2rpx 12rpx; border-radius: 8rpx; background: #fff6e8; color: #b0640f; font-size: 22rpx; }

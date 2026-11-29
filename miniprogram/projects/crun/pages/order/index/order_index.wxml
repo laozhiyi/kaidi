@@ -315,3 +315,4 @@
 
 </block>
 <view class="tab-bar-placeholder"></view>
+<message-popup />

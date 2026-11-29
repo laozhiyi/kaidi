@@ -3,6 +3,12 @@ const Base = require('./base_project_service.js');
 const store = require('./operation_store.js');
 const Mail = require('./mail_service.js');
 const cloudBase = require('../../../framework/cloud/cloud_base.js');
+const OVERDUE_NOTE = '订单已超过预计送达时间，已提醒骑手尽快履约';
+const OVERDUE_MESSAGE = {
+ only: 'rider',
+ title: '订单配送已超时',
+ content: '订单已超过预计送达时间，请尽快取件或送达；超时送达须填写理由'
+};
 class MaintenanceService extends Base {
  async runScheduled(kind, options = {}) {
   if (!['orders','notifications','media_purge'].includes(kind)) throw new Error('INVALID_WORKER_KIND');
@@ -127,10 +133,12 @@ class MaintenanceService extends Base {
    // 自动确认同样算订单完成：与状态写在同一个事务里记积分。
    await new (require('./point_service.js'))().awardOrderCompleted(tx,row,now);
   }else{
-   if(![1,3,4].includes(row.MAIL_STATUS)||row.MAIL_OVERDUE_NOTIFIED||!(row.MAIL_DUE_TIME>0&&row.MAIL_DUE_TIME<now))return;
+   if(![1,3,4].includes(row.MAIL_STATUS)||row.MAIL_OVERDUE_NOTIFIED||!row.MAIL_ACCEPT_USER_ID||!(row.MAIL_DUE_TIME>0&&row.MAIL_DUE_TIME<now))return;
    row.MAIL_OVERDUE_NOTIFIED=true;
   }
-  await svc._record(tx,row,{userId:row.MAIL_USER_ID},action,store.key(action,id),action==='expire'?'超过接单截止时间，自动关闭':action==='auto_confirm'?'送达超过8小时未确认，系统已自动确认收货':'订单已超过预计履约时限，请联系对方或提交异常');
+  const actor={userId:action==='overdue'?row.MAIL_ACCEPT_USER_ID:row.MAIL_USER_ID};
+  const note=action==='expire'?'超过接单截止时间，自动关闭':action==='auto_confirm'?'送达超过8小时未确认，系统已自动确认收货':OVERDUE_NOTE;
+  await svc._record(tx,row,actor,action,store.key(action,id),note,'','',action==='overdue'?OVERDUE_MESSAGE:null);
   });
   if(action==='auto_confirm')await new Mail()._settleCompletedOrder(id);
   return result;
@@ -148,7 +156,7 @@ class MaintenanceService extends Base {
   const expired=await db.collection(store.collection('mail')).where({_pid:pid,MAIL_ADMIN_DELETED:cmd.neq(true),MAIL_STATUS:cmd.in([-1,0]),MAIL_END_TIME:cmd.lt(now)}).orderBy('MAIL_END_TIME','asc').limit(30).get();
   const expiredFailed=await this._batch(expired.data,item=>store.transaction(async tx=>{const row=await store.get(tx,'mail',item._id);if(!row||row._pid!==pid||row.MAIL_ADMIN_DELETED===true||![-1,0].includes(row.MAIL_STATUS)||row.MAIL_END_TIME>=Date.now())return;row._id=item._id;row.MAIL_STATUS=99;row.MAIL_END_AT=Date.now();const svc=new Mail();await svc._quota(tx,row.MAIL_USER_ID,'poster',row._id,false,0);await svc._record(tx,row,{userId:row.MAIL_USER_ID},'expire',store.key('expire',row._id),'超过接单截止时间，自动关闭');}));
   const overdue=await db.collection(store.collection('mail')).where({_pid:pid,MAIL_ADMIN_DELETED:cmd.neq(true),MAIL_STATUS:cmd.in([1,3,4]),MAIL_DUE_TIME:cmd.lt(now),MAIL_OVERDUE_NOTIFIED:cmd.neq(true)}).orderBy('MAIL_DUE_TIME','asc').limit(30).get();
-  const overdueFailed=await this._batch(overdue.data,item=>store.transaction(async tx=>{const row=await store.get(tx,'mail',item._id);if(!row||row._pid!==pid||row.MAIL_ADMIN_DELETED===true||![1,3,4].includes(row.MAIL_STATUS)||row.MAIL_OVERDUE_NOTIFIED||!(row.MAIL_DUE_TIME>0&&row.MAIL_DUE_TIME<Date.now()))return;row._id=item._id;row.MAIL_OVERDUE_NOTIFIED=true;await new Mail()._record(tx,row,{userId:row.MAIL_USER_ID},'overdue',store.key('overdue',row._id),'订单已超过预计履约时限，请联系对方或提交异常');}));
+  const overdueFailed=await this._batch(overdue.data,item=>store.transaction(async tx=>{const row=await store.get(tx,'mail',item._id);if(!row||row._pid!==pid||row.MAIL_ADMIN_DELETED===true||![1,3,4].includes(row.MAIL_STATUS)||row.MAIL_OVERDUE_NOTIFIED||!row.MAIL_ACCEPT_USER_ID||!(row.MAIL_DUE_TIME>0&&row.MAIL_DUE_TIME<Date.now()))return;row._id=item._id;row.MAIL_OVERDUE_NOTIFIED=true;await new Mail()._record(tx,row,{userId:row.MAIL_ACCEPT_USER_ID},'overdue',store.key('overdue',row._id),OVERDUE_NOTE,'','',OVERDUE_MESSAGE);}));
   // 手动维护入口与定时任务保持一致：送达满 8 小时也自动确认收货。
   const autoConfirm=await db.collection(store.collection('mail')).where({_pid:pid,MAIL_ADMIN_DELETED:cmd.neq(true),MAIL_STATUS:2,MAIL_DELIVERED_TIME:cmd.lt(now-Mail.AUTO_CONFIRM_MS)}).orderBy('MAIL_DELIVERED_TIME','asc').limit(30).get();
   const autoConfirmFailed=await this._batch(autoConfirm.data,item=>this._sweep(item._id,'auto_confirm'));

@@ -11,6 +11,13 @@ Component({
   data: { 
     visible: false, 
     display: '', 
+    presets: [
+      { key: '30m', label: '30分钟后' },
+      { key: '1h', label: '1小时后' },
+      { key: '2h', label: '2小时后' },
+      { key: 'tonight', label: '今晚22:00' }
+    ],
+    activePreset: '',
     days: [], 
     hours: Deadline.HOURS, 
     minutes: Deadline.MINUTES,
@@ -31,7 +38,7 @@ Component({
       const range = Deadline.parseRange(this.data.formEnd);
       const timestamp = Number.isFinite(selected) ? selected
         : range ? Deadline.at(range.end) - (this.data.lead || 0) : NaN;
-      this.setData({ display: Number.isFinite(timestamp) ? Deadline.label(timestamp) : '' });
+      this.setData({ display: Number.isFinite(timestamp) ? Deadline.label(timestamp) : '请选择接单截止时间' });
     },
     _state(point, error = '', manual) {
       const now = Date.now();
@@ -52,24 +59,40 @@ Component({
       if (this.data.value) {
         point = Deadline.endpoint(Deadline.parse(this.data.value));
       } else {
-        // 默认接单截止 = 最晚送达时间 - 配送时长。
+        // 默认接单截止：如有期待送达时间则留出配送时长，否则默认 2 小时后。
         const range = Deadline.parseRange(this.data.formEnd);
         const defaultTs = range ? Deadline.at(range.end) - (this.data.lead || 0)
-          : Math.ceil((Date.now() + 10 * Deadline.MINUTE) / Deadline.MINUTE) * Deadline.MINUTE;
+          : Math.ceil((Date.now() + 2 * 3600000) / Deadline.MINUTE) * Deadline.MINUTE;
         point = Deadline.endpoint(defaultTs);
       }
       this._draft = point;
-      this.setData({ visible: true, ...this._state(point) });
+      this.setData({ visible: true, activePreset: '', ...this._state(point) });
     },
     close() { 
       this.setData({ visible: false, error: '' }); 
     },
     stop() {},
+    selectPreset(e) {
+      const key = e.currentTarget.dataset.key;
+      const now = Date.now(), minute = Deadline.MINUTE;
+      let target = now + 120 * minute;
+      if (key === '30m') target = now + 30 * minute;
+      else if (key === '1h') target = now + 60 * minute;
+      else if (key === 'tonight') {
+        const today = Deadline.format(now).slice(0, 10);
+        const night = Date.parse(today + 'T22:00:00+08:00');
+        target = night > now + 10 * minute ? night : night + 86400000;
+      }
+      target = Math.ceil(target / minute) * minute;
+      const point = Deadline.endpoint(target);
+      this._draft = point;
+      this.setData({ ...this._state(point), activePreset: key });
+    },
     selectDate(e) {
       const day = e.currentTarget.dataset.value;
       const point = { ...this._draft, date: day };
       this._draft = point;
-      this.setData(this._state(point));
+      this.setData({ ...this._state(point), activePreset: '' });
     },
     wheelChange(e) {
       const [hour, minute] = e.detail.value || [];
@@ -79,11 +102,11 @@ Component({
         minute: Deadline.MINUTES[minute] 
       };
       this._draft = point;
-      this.setData(this._state(point));
+      this.setData({ ...this._state(point), activePreset: '' });
     },
     manualInput(e) {
       const raw = String(e.detail.value || '').trim().replace(/\s+/g, ' ');
-      this.setData({ manual: raw, error: '' });
+      this.setData({ manual: raw, error: '', activePreset: '' });
       const match = raw.match(/^(?:(\d{4}-\d{2}-\d{2}) )?(\d{1,2}):(\d{2})$/);
       if (!match) return;
       const point = { 
@@ -93,13 +116,14 @@ Component({
       };
       if (!point.hour || !point.minute) return;
       this._draft = point;
-      this.setData(this._state(point, '', raw));
+      this.setData({ ...this._state(point, '', raw), activePreset: '' });
     },
     _validate(point) {
       const now = Date.now();
       const ts = Deadline.at(point);
       if (!Number.isFinite(ts)) return '请选择完整的截止时间';
       if (ts <= now) return '接单截止时间须在未来';
+      if (ts > now + 7 * Deadline.DAY) return '接单截止时间须在未来7天内';
       const range = Deadline.parseRange(this.data.formEnd);
       if (range && ts > Deadline.at(range.end)) return '接单截止时间不能晚于最晚送达时间';
       if (range && ts + (this.data.lead || 0) > Deadline.at(range.end)) return '接单截止与最晚送达时间之间需要留足配送时长';

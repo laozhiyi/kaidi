@@ -23,6 +23,7 @@ class AdminOperationsController extends Base {
  async deleteOrder(){await this.isManager();const p=this.validateData({id:'must|id',requestId:'must|string|min:16|max:100'});return new Mail().deleteOrder(this._adminId,p.id,p);}
  async hold(){await this.isAdmin();const p=this.validateData({id:'must|id',requestId:'must|string|min:16|max:100',note:'must|string|max:500'});await check.checkTextMultiAdmin(p);return new Mail().holdMail(this._adminId,p.id,p);}
  async resolve(){await this.isAdmin();const p=this.validateData({id:'must|id',requestId:'must|string|min:16|max:100',resolution:'must|string|max:20',note:'must|string|max:500'});await check.checkTextMultiAdmin(p);return new Mail().resolveMail(this._adminId,p.id,p);}
+ async overduePenalty(){await this.isManager();const p=this.validateData({id:'must|id',requestId:'must|string|min:16|max:100',deduct:'must|int|min:0|max:10',reason:'must|string|min:1|max:300'});await check.checkTextMultiAdmin(p);return new Mail().overduePenalty(this._adminId,p.id,p);}
  async overview(){await this.isAdmin();return new Service().overview();}
  async maintain(){await this.isSuperAdmin();return new (require('../../service/maintenance_service.js'))().run();}
  async recover(){await this.isAdmin();const p=this.validateData({route:'must|string|max:60',requestId:'must|string|min:16|max:100',id:'string|max:100'});return new (require('../../service/request_recovery_service.js'))().recover('',p,this._adminId);}

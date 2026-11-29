@@ -142,3 +142,18 @@ test('announcement draft returns the document id and becomes visible only after 
   await admin.statusNews(result.id, 1);
   assert.equal((await f.service.summary('poster')).unreadCount, 1);
 });
+
+test('summary returns unreadAlerts merged in descending order without userId or read items', async () => {
+  const f = setup();
+  f.news('n1', { NEWS_ADD_TIME: 2000, NEWS_TITLE: '停电通知' });
+  f.news('n-read', { NEWS_ADD_TIME: 5000 });
+  await f.service.markRead('poster', 'n-read', 'news');
+  f.message('m1', { createdAt: 1500, orderId: 'ord-1', title: '骑手已接单' });
+  f.message('m2', { createdAt: 3000, orderId: 'ord-2', title: '订单已送达' });
+  f.message('m-read', { createdAt: 9000, read: true });
+  f.message('m-other', { createdAt: 9000, userId: 'rider' });
+  const summary = await f.service.summary('poster');
+  assert.deepEqual(summary.unreadAlerts.map(item => item.key), ['notification:m2', 'news:n1', 'notification:m1']);
+  assert.equal(summary.unreadAlerts[0].orderId, 'ord-2');
+  assert.ok(!JSON.stringify(summary.unreadAlerts).includes('poster'));
+});
