@@ -17,7 +17,7 @@ function historyTime(value) {
  return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 19).replace('T', ' ') : '时间未知';
 }
 Page({
- data:{id:'',serviceOpen:require('../../../biz/customer_service_biz.js').OPEN,mail:null,detailUI:null,loading:true,error:false,errorMessage:'',notFound:false,configError:false,confirmGate:false,confirmCountdown:0,busy:false,panel:'',note:'',images:[],imagePreviews:{},video:'',videoPreview:'',deliveryMode:'place',reasons:['取件失败','取件码错误','联系不上','物品损坏','送错地址','申请取消','其他'],reasonIndex:0,config:null,pickupGate:false,pickupCountdown:2,priceSheet:false,priceValue:'',priceReason:'',priceReasons:['实际是中件','实际是大件','包裹超重','体积过大']},
+ data:{id:'',serviceOpen:require('../../../biz/customer_service_biz.js').OPEN,mail:null,detailUI:null,loading:true,error:false,errorMessage:'',notFound:false,configError:false,confirmGate:false,confirmCountdown:0,busy:false,panel:'',note:'',images:[],imagePreviews:{},video:'',videoPreview:'',deliveryMode:'place',reasons:['取件失败','取件码错误','联系不上','物品损坏','送错地址','订单异常','其他'],reasonIndex:0,config:null,pickupGate:false,priceSheet:false,priceValue:'',priceReason:'',priceReasons:['实际是中件','实际是大件','包裹超重','体积过大']},
  onLoad(options = {}) {
   ProjectBiz.initPage(this);
   this._openPanelAfterLoad = ['pickup', 'deliver', 'update_proof'].includes(options.panel) ? options.panel : '';
@@ -36,8 +36,7 @@ Page({
   this._stopOrderSync = OrderSync.subscribe(() => this.load({ silent: true }));
  },
  onHide() {
-  this._visible = false; this._seq = (this._seq || 0) + 1; this._clearConfirmTimer(); this._clearPickupGate();
-  this._confirming = false; this.setData({ confirmGate: false, confirmCountdown: 0, pickupGate: false, pickupCountdown: 2 });
+  this._visible = false; this._seq = (this._seq || 0) + 1; this._clearConfirmTimer();  this._confirming = false; this.setData({ confirmGate: false, confirmCountdown: 0, pickupGate: false });
   if (this._stopOrderSync) this._stopOrderSync(); this._stopOrderSync = null;
  },
  onUnload() { this.onHide(); },
@@ -161,10 +160,10 @@ Page({
   if (!ui || !ui.participant || this.data.busy || this.data.loading || this.data.error) return;
   const choices = [];
   if (ui.canResolveException) choices.push({ label: '处理异常订单', action: 'resolve_exception' });
-  if (ui.canException) choices.push({ label: '配送异常 / 申请取消', action: 'exception' });
+  if (ui.canException) choices.push({ label: '订单异常', action: 'exception' });
   if (ui.canCancel) choices.push({ label: '取消订单', action: 'cancel' });
-  choices.push({ label: '意见反馈', action: 'feedback' });
   if (this.data.config && this.data.config.templateId) choices.push({ label: '订阅订单提醒', action: 'subscribe' });
+  if (!choices.length) return;
   wx.showActionSheet({ itemList: choices.map(x => x.label), success: result => {
    if (this.data.busy || this.data.loading || this.data.error) return;
    const item = choices[result.tapIndex]; if (!item) return;
@@ -325,24 +324,19 @@ Page({
  const hasProof = this.data.images.length > 0 || !!this.data.video;
  if (needsNote && !this.data.note.trim()) { Ops.error(new Error('请填写送达位置与物品情况')); return; }
  if (needsProof && !hasProof) { Ops.error(new Error(this.data.panel === 'pickup' ? '取件请上传至少1张凭证照片或1段视频' : '请至少上传1张凭证照片或1段视频，或改为当面交付')); return; }
-  // 快递代取：提交取件凭证即锁定包裹大小与价格，先弹出 2 秒提醒（可跳过）。
+  // 快递代取：手动确认包裹大小与价格后才提交取件凭证。
   if (this.data.panel === 'pickup' && this.data.detailUI && this.data.detailUI.serviceType === 'take') return this._startPickupGate();
   await this.perform(this.data.panel);
  },
- _clearPickupGate() { if (this._pickupTimer) { clearInterval(this._pickupTimer); this._pickupTimer = null; } },
- _startPickupGate() {
-  this._clearPickupGate();
-  this.setData({ pickupGate: true, pickupCountdown: 2 });
-  this._pickupTimer = setInterval(() => {
-   const left = Math.max(0, Number(this.data.pickupCountdown || 0) - 1);
-   this.setData({ pickupCountdown: left });
-   if (!left) this.bindPickupGateSkip();
-  }, 1000);
+ _startPickupGate() { this.setData({ pickupGate: true }); },
+ bindPickupGateCancel() {
+  if (!this.data.pickupGate || this.data.busy) return;
+  this.setData({ pickupGate: false });
  },
- async bindPickupGateSkip() {
-  if (!this.data.pickupGate) return;
-  this._clearPickupGate(); this.setData({ pickupGate: false, pickupCountdown: 2 });
-  if (this._visible && this.data.panel === 'pickup') await this.perform('pickup');
+ async bindPickupGateConfirm() {
+  if (!this._visible || !this.data.pickupGate || this.data.busy || this.data.panel !== 'pickup') return;
+  this.setData({ pickupGate: false });
+  await this.perform('pickup');
  },
  // 公共详情页的「前往处理」入口；本页已就地展示调价操作，无需跳转。
  bindManageTap() {},
@@ -371,22 +365,6 @@ Page({
   const result = await new Promise(resolve => wx.showModal({ title: decision === 'agree' ? '同意调价' : '拒绝调价', content, success: resolve, fail: () => resolve({ confirm: false }) }));
   if (!result.confirm || !this._visible) return;
   await this._priceCommand('mail/price_respond', { id: this.data.id, decision }, decision === 'agree' ? '已同意调价' : '已拒绝调价');
- },
- async bindReleaseOrder() {
-  const ui = this.data.detailUI;
-  if (!ui || !ui.priceAdjust || !ui.priceAdjust.canRelease || this.data.busy) return;
-  const result = await new Promise(resolve => wx.showModal({ title: '放弃接单', content: '放弃后订单将按原价 ¥' + ui.fee + ' 重新发布给其他骑手，你将不能再接这一单。确定放弃吗？', confirmText: '确定放弃', success: resolve, fail: () => resolve({ confirm: false }) }));
-  if (!result.confirm || !this._visible) return;
-  if (this._performing) return;
-  this._performing = true; this.setData({ busy: true });
-  try {
-   if (!await PassportBiz.loginMustCancelWin(this)) return;
-   await Ops.command('mail/release', { id: this.data.id });
-   invalidateOrderLists();
-   // 放弃后已不是本单骑手，回到订单列表。
-   if (this._visible) { wx.showToast({ title: '已放弃接单' }); this.bindBackOrders(); }
-  } catch (e) { if (this._visible) { Ops.error(e); await this.load(); } }
-  finally { this._performing = false; if (this._visible) this.setData({ busy: false }); else this.data.busy = false; }
  },
  async _priceCommand(route, params, toast, done) {
   if (this._performing) return;

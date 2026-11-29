@@ -21,6 +21,26 @@ test('admin order queries combine filters, escape search expressions, paginate s
   await assert.rejects(svc.orders(1, 4, { sort: 'constructor' }), /排序/);
 });
 
+test('全部订单跨页优先显示异常，同组保留排序且不重复漏单', async () => {
+  for (const exceptions of [3, 23]) {
+    const f = fixture(), svc = new (f.load('operations_service.js'))();
+    for (let i = 0; i < 46; i++) f.table('mail').set('priority-' + i, { _id: 'priority-' + i, _pid: 'crun', MAIL_STATUS: i < exceptions ? 3 : 1, MAIL_ADD_TIME: i, MAIL_OBJ: { title: '测试订单', campus: '育才校区', price: i } });
+    f.table('mail').set('deleted', { _id: 'deleted', _pid: 'crun', MAIL_STATUS: 3, MAIL_ADMIN_DELETED: true });
+    const pages = await Promise.all([1, 2, 3].map(page => svc.orders(page, -1)));
+    const rows = pages.flatMap(page => page.list);
+    assert.equal(pages[0].total, 46);
+    assert.equal(rows.length, 46); assert.equal(new Set(rows.map(row => row._id)).size, 46);
+    assert.ok(rows.slice(0, exceptions).every(row => row.MAIL_STATUS === 3));
+    assert.ok(rows.slice(exceptions).every(row => row.MAIL_STATUS === 1));
+    assert.equal(rows[0].MAIL_ADD_TIME, exceptions - 1);
+    assert.equal(rows[exceptions].MAIL_ADD_TIME, 45);
+    const filtered = await svc.orders(1, 1);
+    assert.ok(filtered.list.every(row => row.MAIL_STATUS === 1));
+    const oldest = await svc.orders(1, -1, { sort: 'oldest' });
+    assert.equal(oldest.list[0].MAIL_ADD_TIME, 0);
+  }
+});
+
 test('feedback status and literal search filters apply together and user lists remain owner scoped', async () => {
   const f = fixture(), Service = f.load('feedback_service.js'), svc = new Service();
   for (const [id, status, owner, pid] of [['one', 0, 'poster', 'crun'], ['two', 1, 'poster', 'crun'], ['three', 0, 'other', 'crun'], ['foreign', 0, 'poster', 'elsewhere']]) f.table('feedback').set(id, { _id: id, _pid: pid, FB_USER_ID: owner, FB_STATUS: status, FB_TITLE: '问题[1]', FB_ADD_TIME: 123 });
@@ -33,9 +53,9 @@ test('feedback status and literal search filters apply together and user lists r
 test('dashboard counts include cancellations, split pickup status, and count today using the Shanghai day boundary', async () => {
   const f = fixture(), svc = new (f.load('operations_service.js'))();
   const now = Date.now(), today = Math.floor((now + 8 * 3600000) / 86400000) * 86400000 - 8 * 3600000;
-  for (const [id, status, at] of [['waiting', 0, today], ['picked', 4, today], ['done', 9, today], ['cancelled', 99, today - 1], ['exception', 3, today]]) f.table('mail').set(id, { _id: id, _pid: 'crun', MAIL_STATUS: status, MAIL_ADD_TIME: at, MAIL_OVER_TIME: at, MAIL_DUE_TIME: 1 });
+  for (const [id, status, at] of [['waiting', 0, today], ['picked', 4, today], ['confirming', 2, today], ['done', 9, today], ['cancelled', 99, today - 1], ['exception', 3, today]]) f.table('mail').set(id, { _id: id, _pid: 'crun', MAIL_STATUS: status, MAIL_ADD_TIME: at, MAIL_OVER_TIME: at, MAIL_DUE_TIME: 1 });
   f.table('mail').set('foreign', { _id: 'foreign', _pid: 'other', MAIL_STATUS: 0, MAIL_ADD_TIME: today });
-  const data = await svc.overview(); assert.equal(data.total, 5); assert.equal(data.cancelled, 1); assert.equal(data.picked, 1); assert.equal(data.delivering, 1); assert.equal(data.todayOrders, 4); assert.equal(data.todayCompleted, 1); assert.equal(data.overdue, 2);
+  const data = await svc.overview(); assert.equal(data.total, 6); assert.equal(data.cancelled, 1); assert.equal(data.picked, 1); assert.equal(data.delivering, 1); assert.equal(data.todayOrders, 5); assert.equal(data.todayCompleted, 1); assert.equal(data.overdue, 2);
 });
 
 test('section saves merge inside the transaction so concurrent pages cannot overwrite unrelated configuration', async () => {

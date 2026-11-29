@@ -43,9 +43,22 @@ test('dashboard loading is independent of optional service configuration and inc
   pending.resolve(config); await loading;
 });
 
+test('entering order management always selects exceptions even with a completed-status entry parameter', async () => {
+  for (const options of [{}, { status: '9' }, { status: '-1' }, { status: '0' }]) {
+    const h = harness(orderPage, route => route.endsWith('config') ? config : list([]));
+    await h.page.onLoad(options);
+    assert.equal(h.page.data.status, 3);
+    assert.equal(h.calls.find(call => call.route === 'admin/operations_orders').params.status, 3);
+    await h.page.bindStatus(event({ value: 9 }));
+    assert.equal(h.page.data.status, 9);
+    await h.page.bindReset(); assert.equal(h.page.data.status, -1);
+  }
+});
+
 test('orders combine independent search, status, campus, overdue and sort filters with real pagination', async () => {
   const h = harness(orderPage, (route, p) => route.endsWith('config') ? config : list([order('p' + p.page)], p.page, 22));
   await h.page.onLoad({ status: '4', overdue: 'true' }); await h.page.onShow();
+  await h.page.bindStatus(event({ value: 4 }));
   assert.equal(h.calls.filter(call => call.route.endsWith('config')).length, 1);
   await h.page.bindCampus({ detail: { value: '2' } }); await h.page.bindSort({ detail: { value: '2' } });
   h.page.bindInput({ detail: { value: '  测试单  ' } }); await h.page.bindSearch(); await h.page.bindMore(); await h.page.bindMore();
@@ -57,7 +70,7 @@ test('orders combine independent search, status, campus, overdue and sort filter
 test('changing filters invalidates older responses and failures preserve already displayed records', async () => {
   const pending = deferred(); let mode = 'old';
   const h = harness(orderPage, route => route.endsWith('config') ? config : mode === 'old' ? pending.promise : mode === 'failed' ? Promise.reject(Error('网络异常')) : list([order('new', 3)]));
-  const first = h.page.onLoad(); mode = 'new'; await h.page.bindStatus(event({ value: 3 }));
+  const first = h.page.onLoad(); mode = 'new'; await h.page.bindStatus(event({ value: 1 }));
   pending.resolve(list([order('old')])); await first; assert.equal(h.page.data.list[0]._id, 'new');
   mode = 'failed'; await h.page.load(true, true); assert.equal(h.page.data.list[0]._id, 'new'); assert.equal(h.page.data.error, '网络异常');
   mode = 'new'; await h.page.bindRetry(); assert.equal(h.page.data.error, '');
@@ -65,7 +78,7 @@ test('changing filters invalidates older responses and failures preserve already
 
 test('opening details retains list state and refreshing after mutation retains loaded pages, filters and scroll', async () => {
   const h = harness(orderPage, (route, p) => route.endsWith('config') ? config : list([order('p' + p.page)], p.page, 40));
-  await h.page.onLoad({ status: '1' }); await h.page.bindMore(); h.page.onPageScroll({ scrollTop: 680 });
+  await h.page.onLoad(); await h.page.bindStatus(event({ value: 1 })); await h.page.bindMore(); h.page.onPageScroll({ scrollTop: 680 });
   h.page.bindDetail(event({ id: 'one?x' })); assert.match(h.navigation[0].url, /id=one%3Fx$/);
   const count = h.calls.length; h.page.onHide(); await h.page.onShow(); assert.equal(h.calls.length, count);
   h.page.onHide(); h.navigation[0].events.changed(); await h.page.onShow();

@@ -28,7 +28,6 @@ module.exports = {
 "mail/remind":"mail_controller@remindReceipt",
 "mail/price_propose":"mail_controller@proposePrice",
 "mail/price_respond":"mail_controller@respondPrice",
-"mail/release":"mail_controller@releaseMail",
 "mail/exception":"mail_controller@exceptionMail",
 "mail/resolve_exception":"mail_controller@resolveException",
 "operations/config":"operations_controller@getConfig",

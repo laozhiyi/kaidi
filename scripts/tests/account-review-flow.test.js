@@ -50,23 +50,25 @@ test('停用账号可以重新填写资料提交，提交后回到待审核等�
   const result = await passport.editBase('blocked', input);
   assert.equal(result.token.status, 0);
   assert.equal(f.table('user').get('blocked').USER_STATUS, 0);
+  await passport.editBase('blocked', { ...input, name: '再次保存' });
+  assert.equal(f.table('user').get('blocked').USER_STATUS, 0, '重复保存不能绕过停用复审');
   // 首次注册接口不接受停用账号，只有资料编辑能走复审通道。
   f.user('blocked-again', { USER_STATUS: 9 });
   await assert.rejects(passport.register('blocked-again', input), /停用/);
 });
 
-test('注册资料一律进入待审核，不能因为学校未开审核就自动通过', async () => {
+test('普通账号不上传学生证也能完成注册并默认审核通过', async () => {
   const f = fixture();
   const passport = new (f.load('passport_service.js'))();
   await passport.wechatIdentityLogin('newcomer');
   const forms = [
     { mark: 'sex', val: '女' }, { mark: 'college', val: '计算机学院' }, { mark: 'sub', val: '软件工程' },
-    { mark: 'studentId', val: '20240002' }, { mark: 'studentCard', val: ['cloud://test/student-card.png'] },
+    { mark: 'studentId', val: '20240002' },
     { mark: 'disclaimer', val: true }, { mark: 'campus', val: '育才校区' },
   ];
   const result = await passport.register('newcomer', { name: '同学', mobile: '13987654321', pic: 'cloud://fixture/avatar', forms,
     agreements: { accepted: true, userVersion: '2026-11-27', privacyVersion: '2026-11-27' } });
-  assert.equal(result.token.status, 0);
+  assert.equal(result.token.status, 1);
   const created = [...f.table('user').values()].find(row => row.USER_MINI_OPENID === 'newcomer');
-  assert.equal(created.USER_STATUS, 0);
+  assert.equal(created.USER_STATUS, 1);
 });

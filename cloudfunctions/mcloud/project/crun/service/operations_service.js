@@ -21,12 +21,25 @@ class OperationsService extends Base {
   const filter = conditions.length === 1 ? conditions[0] : db.command.and(conditions);
   const query = () => db.collection(store.collection(name)).where(filter);
   const direction = options.direction === 'asc' ? 'asc' : 'desc';
-  let sorted = query().orderBy(options.sortField || orderField, direction);
-  if (options.sortField && options.sortField !== orderField) sorted = sorted.orderBy(orderField, 'desc');
-  const [result, count] = await Promise.all([
-   sorted.orderBy('_id', direction).skip((page - 1) * size).limit(size).get(),
-   query().count()
-  ]);
+  const sorted = extra => {
+   let rows = extra ? db.collection(store.collection(name)).where(db.command.and([filter, extra])) : query();
+   rows = rows.orderBy(options.sortField || orderField, direction);
+   if (options.sortField && options.sortField !== orderField) rows = rows.orderBy(orderField, 'desc');
+   return rows.orderBy('_id', direction);
+  };
+  const count = await query().count();
+  let result;
+  if (options.exceptionsFirst) {
+   const priority = { MAIL_STATUS: 3 }, others = { MAIL_STATUS: db.command.neq(3) };
+   const priorityCount = (await db.collection(store.collection(name)).where(db.command.and([filter, priority])).count()).total;
+   const offset = (page - 1) * size;
+   const take = Math.min(size, Math.max(0, priorityCount - offset));
+   const [first, rest] = await Promise.all([
+    take ? sorted(priority).skip(offset).limit(take).get() : { data: [] },
+    take < size ? sorted(others).skip(Math.max(0, offset - priorityCount)).limit(size - take).get() : { data: [] }
+   ]);
+   result = { data: first.data.concat(rest.data) };
+  } else result = await sorted().skip((page - 1) * size).limit(size).get();
   const total = count.total;
   return { list: result.data, page, size, total, count: Math.ceil(total / size), hasMore: page * size < total };
  }
@@ -59,8 +72,8 @@ class OperationsService extends Base {
   if (options.sort && !Object.prototype.hasOwnProperty.call(sorts, options.sort)) this.AppError('排序方式无效');
   if (options.overdue !== undefined && typeof options.overdue !== 'boolean') this.AppError('超时筛选无效');
   const [sortField, direction] = sorts[options.sort || 'recent'];
-  const conditions = options.overdue ? [{ MAIL_STATUS: db.command.in(rules.ACTIVE) }, { MAIL_DUE_TIME: db.command.gt(0) }, { MAIL_DUE_TIME: db.command.lt(Date.now()) }] : [];
-  const result = await this.list('mail', where, page, 'MAIL_ADD_TIME', 20, { sortField, direction, conditions, search: options.search, searchFields: ['MAIL_ID', 'MAIL_OBJ.title'] });
+  const conditions = options.overdue ? [{ MAIL_STATUS: db.command.in([1, 3, 4]) }, { MAIL_DUE_TIME: db.command.gt(0) }, { MAIL_DUE_TIME: db.command.lt(Date.now()) }] : [];
+  const result = await this.list('mail', where, page, 'MAIL_ADD_TIME', 20, { sortField, direction, conditions, exceptionsFirst: status === undefined || status === -1, search: options.search, searchFields: ['MAIL_ID', 'MAIL_OBJ.title'] });
   result.list = result.list.map(row => rules.project(row, ''));
   return result;
  }
@@ -90,7 +103,7 @@ class OperationsService extends Base {
    count('user', { USER_STATUS: 1 }), count('user', { USER_STATUS: 0, USER_PROFILE_COMPLETE: true }), count('news', {}),
    count('mail', { MAIL_ADD_TIME: db.command.gte(today) }),
    count('mail', { MAIL_STATUS: 9, MAIL_OVER_TIME: db.command.gte(today) }),
-   count('mail', { MAIL_STATUS: db.command.in(rules.ACTIVE) }, [{ MAIL_DUE_TIME: db.command.gt(0) }, { MAIL_DUE_TIME: db.command.lt(now) }])
+   count('mail', { MAIL_STATUS: db.command.in([1, 3, 4]) }, [{ MAIL_DUE_TIME: db.command.gt(0) }, { MAIL_DUE_TIME: db.command.lt(now) }])
   ]);
   const delivering = accepted + picked;
   return { waiting, accepted, picked, delivering, confirming, exceptions, completed, cancelled, complaints, failedNotifications, users, pendingUsers, news, todayOrders, todayCompleted, overdue, total: waiting + delivering + confirming + exceptions + completed + cancelled };

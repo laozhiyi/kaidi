@@ -105,6 +105,9 @@ Page(Object.assign({
     if (!this._checkLoginConsent()) return;
     return profileMethods.bindWechatPhoneTap.call(this);
   },
+  bindToggleLoginConsent() {
+    this.bindLoginConsentChange({ detail: { value: this.data.loginConsentChecked ? [] : ['agree'] } });
+  },
   bindLoginConsentChange(e) {
     if (this.data.identityLoggingIn || this.data.phoneAuthorizing || this.data.saving) return;
     const checked = Array.isArray(e.detail.value) && e.detail.value.includes('agree');

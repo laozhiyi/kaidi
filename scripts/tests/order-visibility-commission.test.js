@@ -23,7 +23,7 @@ test('a cancelled order leaves the rider and poster lists but stays selectable f
  const f = fixture(), id = await f.publish();
  await f.service.acceptMail('rider', id, { requestId: f.req('accept') });
  assert.deepEqual(await ids(f, 'rider', 'my_accept'), [id]);
- await f.service.exceptionMail('rider', id, { requestId: f.req('exception'), reason: '申请取消', note: '临时有事' });
+ await f.service.exceptionMail('rider', id, { requestId: f.req('exception'), reason: '订单异常', note: '临时有事' });
  assert.deepEqual(await ids(f, 'rider', 'my_accept'), [id], 'exception is still in progress');
  await f.service.resolveExceptionMail('rider', id, { requestId: f.req('cancel'), resolution: 'cancel' });
  assert.equal(f.table('mail').get(id).MAIL_STATUS, 99);

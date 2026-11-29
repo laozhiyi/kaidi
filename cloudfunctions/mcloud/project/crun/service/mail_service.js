@@ -9,7 +9,7 @@ const profileRules = require('./profile_rules.js');
 const Agreements = require('../public/agreement_versions.js');
 const media = require('./private_media_service.js');
 const TenantService = require('./tenant_service.js');
-const REQUEST_ROUTES = {publish:'mail/insert',edit:'mail/edit',accept:'mail/accept',pickup:'mail/pickup',cancel:'mail/cancel',deliver:'mail/deliver',update_proof:'mail/update_proof',price_propose:'mail/price_propose',price_respond:'mail/price_respond',release:'mail/release',confirm:'mail/finish',exception:'mail/exception',resolve_exception:'mail/resolve_exception',remind:'mail/remind',auto_confirm:'mail/auto_confirm',archive:'mail/del',hold:'admin/operations_hold',resolve:'admin/operations_resolve',admin_delete:'admin/operations_delete_order'};
+const REQUEST_ROUTES = {publish:'mail/insert',edit:'mail/edit',accept:'mail/accept',pickup:'mail/pickup',cancel:'mail/cancel',deliver:'mail/deliver',update_proof:'mail/update_proof',price_propose:'mail/price_propose',price_respond:'mail/price_respond',confirm:'mail/finish',exception:'mail/exception',resolve_exception:'mail/resolve_exception',remind:'mail/remind',auto_confirm:'mail/auto_confirm',archive:'mail/del',hold:'admin/operations_hold',resolve:'admin/operations_resolve',admin_delete:'admin/operations_delete_order'};
 // 送达后 8 小时内未确认收货，由订单维护任务自动确认。
 const AUTO_CONFIRM_MS = 8 * 3600000;
 // 订单完成满 12 小时仍未评价的一方，由系统自动评 5 星；订单仍留在「已完成」，直到本人删除。
@@ -159,7 +159,6 @@ class MailService extends Base {
      const settlementAccount = await new (require('./adapay_account_service.js'))().requireReady(userId,tx);
      if (!Agreements.currentRider(settlementAccount)) this.AppError('请到跑腿结算页阅读并确认新版骑手协议');
     }
-    if ((mail.MAIL_RELEASED_RIDERS || []).includes(userId)) this.AppError('你已放弃过这个订单，不能再次接单');
     if (mail.MAIL_END_TIME <= now) this.AppError('该订单已超过接单截止时间');
     if (!(mail.MAIL_PAYMENT_MODE === 'offline' || ['wechat','adapay'].includes(mail.MAIL_PAYMENT_MODE) && mail.MAIL_PAY_STATUS === 1)) this.AppError('订单尚未确认付款，不能接单');
     if (!store.scope() && !config.campuses.includes(mail.MAIL_OBJ.campus)) this.AppError('该订单校区暂不在服务范围');
@@ -212,21 +211,6 @@ class MailService extends Base {
     note = (agree ? '同意调价 ¥' : '拒绝调价 ¥') + yuan(pending.from) + ' → ¥' + yuan(pending.to);
     message = { only:'rider', title:agree ? '发布人已同意调价' : '发布人未同意调价',
      content:agree ? '本单费用已调整为 ¥' + yuan(pending.to) + '，请按约取件' : '本单仍按 ¥' + yuan(pending.from) + ' 计费；如有争议可联系发布人或提交异常' };
-   } else if (action === 'release') {
-    // 调价被拒后，骑手可以放弃接单；订单按原价重新上架，其他骑手可接，放弃的骑手不能再接这一单。
-    if (!rider || state !== 1) this.AppError('仅已接单、尚未取件的骑手可放弃接单');
-    if (!mail.MAIL_PRICE_ADJUST || mail.MAIL_PRICE_ADJUST.status !== 'rejected') this.AppError('调价申请被拒绝后才能放弃接单；其他情况请提交异常');
-    await this._quota(tx,userId,'rider',id,false,config.maxActiveOrders);
-    // 之前同意过的调价只对这位骑手有效：重新上架时恢复发布人最初的价格。
-    const base = Number.isSafeInteger(mail.MAIL_PRICE_ADJUST.base) ? mail.MAIL_PRICE_ADJUST.base : mail.MAIL_PRICE_ADJUST.from;
-    if (Number.isSafeInteger(base) && base > 0 && base !== Number(mail.MAIL_TOTAL_FEE)) { mail.MAIL_TOTAL_FEE = base; mail.MAIL_OBJ = { ...mail.MAIL_OBJ, price:base / 100 }; }
-    const fee = (Number(mail.MAIL_TOTAL_FEE) / 100).toFixed(2);
-    note = '调价未达成，骑手放弃接单，订单按原价 ¥' + fee + ' 重新发布';
-    mail.MAIL_RELEASED_RIDERS = [...new Set([...(mail.MAIL_RELEASED_RIDERS || []), userId])].slice(-20);
-    mail.MAIL_STATUS = 0; mail.MAIL_ACCEPT_USER_ID = ''; mail.MAIL_ACCEPT_USER_NAME = '';
-    delete mail.MAIL_ACCEPT_TIME; delete mail.MAIL_DUE_TIME; mail.MAIL_PRICE_ADJUST = null;
-    const expired = !(mail.MAIL_END_TIME > now);
-    message = { only:'poster', title:'骑手已放弃接单', content:expired ? '调价未达成，骑手已放弃接单；订单已过接单截止时间，请编辑后重新发布' : '调价未达成，骑手已放弃接单，订单已按原价 ¥' + fee + ' 重新发布，等待其他骑手接单' };
    } else if (action === 'cancel') {
     const unpickedException = state === 3 && mail.MAIL_EXCEPTION && mail.MAIL_EXCEPTION.previousStatus === 1 && mail.MAIL_EXCEPTION.reason !== '管理员介入';
     if (!(poster && [-1,0].includes(state) || (poster || rider) && (state === 1 || unpickedException)) || mail.MAIL_PICKUP_TIME > 0) this.AppError('仅订单参与人可在取件前取消；取件后或管理员介入后请通过反馈与投诉处理');
@@ -255,8 +239,8 @@ class MailService extends Base {
    } else if (action === 'confirm') {
     if (!poster || state !== 2) this.AppError('仅发布者可确认已送达订单'); mail.MAIL_STATUS = 9; mail.MAIL_OVER_TIME = now; mail.MAIL_POSTER_ARCHIVED = true; mail.MAIL_RIDER_ARCHIVED = true;
    } else if (action === 'exception') {
-    if (state !== 1) this.AppError('仅已接单、尚未取件的订单可反馈配送异常');
-    const allowed = ['取件失败','取件码错误','联系不上','物品损坏','送错地址','申请取消','其他']; if (!allowed.includes(input.reason)) this.AppError('异常原因无效');
+    if (![1,2,4].includes(state)) this.AppError('仅履约中的订单可申请异常');
+    const allowed = ['取件失败','取件码错误','联系不上','物品损坏','送错地址','订单异常','其他']; if (!allowed.includes(input.reason)) this.AppError('异常原因无效');
     note = rules.text(input.note || '','异常说明',500,true); mail.MAIL_EXCEPTION = { reason:input.reason,note,images:rules.images(input.images || []),previousStatus:state,at:now,applicantUserId:userId,applicantRole:poster ? 'poster' : 'rider' }; mail.MAIL_STATUS = 3;
    } else if (action === 'hold') {
     if(!adminId || ![0,1,2,4].includes(state))this.AppError('仅管理员可将未结束订单转异常处理');
@@ -267,7 +251,7 @@ class MailService extends Base {
     if (byApplicant) {
      if (adminId || !this._isExceptionApplicant(mail,userId)) this.AppError('仅异常申请人可处理该异常');
      if (!['resume','cancel'].includes(input.resolution)) this.AppError('异常申请人只能恢复流程或取消订单');
-     if (input.resolution === 'cancel' && (mail.MAIL_EXCEPTION.previousStatus !== 1 || mail.MAIL_PICKUP_TIME > 0)) this.AppError('取件后不能自行取消，请通过反馈与投诉处理');
+     if (input.resolution === 'cancel' && (mail.MAIL_EXCEPTION.previousStatus !== 1 || mail.MAIL_PICKUP_TIME > 0)) this.AppError('取件后不能自行取消，请通过反馈解决');
      note = input.resolution === 'resume' ? '异常申请人恢复订单流程' : '异常申请人取消订单';
      message = input.resolution === 'resume'
       ? { title:'订单流程已恢复', content:'异常申请人已恢复订单，请继续按订单进度履约' }
@@ -331,7 +315,6 @@ class MailService extends Base {
  async pickupMail(userId,id,input) { return this._change(userId,id,'pickup',input); }
  async proposePrice(userId,id,input) { return this._change(userId,id,'price_propose',input); }
  async respondPrice(userId,id,input) { return this._change(userId,id,'price_respond',input); }
- async releaseMail(userId,id,input) { return this._change(userId,id,'release',input); }
  async remindReceipt(userId,id,input = {}) {
   this._request(input.requestId);
   if (typeof id !== 'string' || !id || id.length > 100) this.AppError('订单标识无效');

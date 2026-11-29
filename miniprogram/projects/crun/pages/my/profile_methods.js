@@ -340,7 +340,7 @@ function bindProfileFieldInput(e) {
   if (profileBusy(this)) return;
   const field = e.currentTarget.dataset.field;
   Guide.clear(this, field === 'profileStudentId' ? 'studentId' : 'major');
-  if (field === 'profileStudentId' ? this.data.studentProofLocked : field !== 'profileSub' || !this.data.profileMajorManual) return;
+  if (field !== 'profileStudentId' && (field !== 'profileSub' || !this.data.profileMajorManual)) return;
   this._profileDirty = true;
   this.setData({ [field]: e.detail.value });
 }
@@ -673,8 +673,7 @@ async function bindSubmitTap(e) {
     if (!this.data.isEdit || this.data.disabledReapply || studentId) {
       if (!STUDENT_ID_RE.test(studentId)) throw Guide.invalid('studentId', studentId ? '学号为6-20位字母或数字' : '请填写学号');
     }
-    const studentCard = (this.data.profileStudentCard || []).filter(value => typeof value === 'string' && value);
-    if ((!this.data.isEdit || this.data.disabledReapply) && !studentCard.length) throw Guide.invalid('studentCard', '请上传学生证照片');
+    // 学生证选填，不阻断资料保存。
     // 已绑定过邀请人的账号不能再改；其余情况（注册 / 资料编辑）填了就提交。
     const inviteCode = this.data.inviteBound ? '' : InviteBiz.normalize(this.data.inviteCode);
     if (inviteCode && !INVITE_CODE_RE.test(inviteCode)) throw Guide.invalid('invite', '邀请码为6位大写字母或数字');
@@ -683,8 +682,9 @@ async function bindSubmitTap(e) {
       { mark: 'college', title: '学院', type: 'text', val: college },
       { mark: 'sub', title: '专业', type: 'text', val: major }
     ];
-    if (studentId) personal.push({ mark: 'studentId', title: '学号', type: 'text', val: studentId });
-    if ((this.data.profileStudentCard || []).length) personal.push({ mark: 'studentCard', title: '学生证', type: 'image', val: this.data.profileStudentCard.slice(0, 1) });
+    personal.push({ mark: 'studentId', title: '学号', type: 'text', val: studentId });
+    const existingStudentCard = (this.data.formForms || []).find(item => item && item.mark === 'studentCard');
+    if (existingStudentCard) personal.push(existingStudentCard);
     if (this.data.profileDisclaimer === true) personal.push({ mark: 'disclaimer', title: '免责声明', type: 'bool', val: true });
     const contacts = ProfileBiz.normalizeContacts(this.data.contacts), addresses = ProfileBiz.normalizeAddresses(this.data.addresses);
     const forms = collectionForms(this, contacts, addresses).filter(item => !PERSONAL_MARKS.has(item.mark) && item.mark !== 'campus').concat(personal);

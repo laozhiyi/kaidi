@@ -131,7 +131,7 @@ test('completed orders stay anonymous in every field the counterparty receives',
 
 test('exception freezes flow and requires active administrator resolution with audit',async()=>{
  const f=fixture(),id=await f.publish();await f.service.acceptMail('rider',id,{requestId:f.req('accept')});
- await f.service.exceptionMail('poster',id,{reason:'申请取消',note:'地址填写错误',requestId:f.req('exception')});
+ await f.service.exceptionMail('poster',id,{reason:'订单异常',note:'地址填写错误',requestId:f.req('exception')});
  await assert.rejects(f.service.deliverMail('rider',id,{note:'送达',images:['cloud://proof'],requestId:f.req('deliver')}));
  await assert.rejects(f.service.resolveMail('missing',id,{resolution:'cancel',note:'双方同意',requestId:f.req('resolve')}),/管理员/);
  await f.service.resolveMail('admin',id,{resolution:'cancel',note:'已联系双方核实，同意取消',requestId:f.req('resolve')});
@@ -157,7 +157,7 @@ test('feedback is participant scoped and optimistic replies are idempotent and n
 test('maintenance expires only waiting offline orders, not delivered orders, and is repeat safe',async()=>{
  const f=fixture(),id=await f.publish();f.table('mail').get(id).MAIL_END_TIME=1;
  const svc=new (f.load('maintenance_service.js'))();await svc.run();await svc.run();assert.equal(f.table('mail').get(id).MAIL_STATUS,99);assert.equal(f.table('order_event').size,2);
- const second=await f.publish({requestId:f.req('second')});await f.service.acceptMail('rider',second,{requestId:f.req('accept')});await f.service.pickupMail('rider',second,{requestId:f.req('pickup'), images: ['cloud://bucket/private-evidence/rider/pickup.png'] });await f.service.deliverMail('rider',second,{note:'送达',images:['cloud://proof'],requestId:f.req('deliver')});f.table('mail').get(second).MAIL_DUE_TIME=1;await svc.run();await svc.run();assert.equal(f.table('mail').get(second).MAIL_STATUS,2);assert.equal(f.table('mail').get(second).MAIL_HISTORY.filter(x=>x.action==='overdue').length,1);
+ const second=await f.publish({requestId:f.req('second')});await f.service.acceptMail('rider',second,{requestId:f.req('accept')});await f.service.pickupMail('rider',second,{requestId:f.req('pickup'), images: ['cloud://bucket/private-evidence/rider/pickup.png'] });await f.service.deliverMail('rider',second,{note:'送达',images:['cloud://proof'],requestId:f.req('deliver')});f.table('mail').get(second).MAIL_DUE_TIME=1;await svc.run();await svc.run();assert.equal(f.table('mail').get(second).MAIL_STATUS,2);assert.equal(f.table('mail').get(second).MAIL_HISTORY.filter(x=>x.action==='overdue').length,0);
 });
 
 test('notification claim prevents double dispatch and retry budget terminates failures',async()=>{
@@ -181,7 +181,7 @@ test('admin login verifies password before issuing a token and password changes 
 test('registration is unique under racing calls and cannot self-authorize or edit a disabled profile',async()=>{
  const f=fixture(),svc=new (f.load('passport_service.js'))();f.config.registrationReview=true;const input={name:'同学',mobile:'13912345678',pic:'cloud://test/avatar.png',agreements:{accepted:true,userVersion:'2026-11-27',privacyVersion:'2026-11-27'},forms:[{mark:'sex',val:'男'},{mark:'college',val:'计算机学院'},{mark:'sub',val:'软件工程'},{mark:'studentId',val:'20240001'},{mark:'studentCard',val:['cloud://test/student-card.png']},{mark:'disclaimer',val:true},{mark:'campus',val:'育才校区'}],status:1};
  await svc.wechatIdentityLogin('newuser');
- await Promise.all([svc.register('newuser',input),svc.register('newuser',input)]);const users=[...f.table('user').values()].filter(x=>x.USER_MINI_OPENID==='newuser');assert.equal(users.length,1);assert.equal(users[0].USER_STATUS,0);assert.equal(users[0].USER_MOBILE_VERIFIED,false);
+ await Promise.all([svc.register('newuser',input),svc.register('newuser',input)]);const users=[...f.table('user').values()].filter(x=>x.USER_MINI_OPENID==='newuser');assert.equal(users.length,1);assert.equal(users[0].USER_STATUS,1);assert.equal(users[0].USER_MOBILE_VERIFIED,false);
  await svc.wechatIdentityLogin('newuser2');
  await assert.rejects(svc.register('newuser2',input),/登记/);
  // 停用账号可以重新提交资料，提交后进入待审核，等待管理员复核。

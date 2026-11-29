@@ -16,7 +16,6 @@
 .pickup-gate-icon { background: #fff4e5; color: #d27a12; font-weight: 700; }
 .pickup-gate-copy { margin-top: 20rpx; color: #25364d; font-size: 29rpx; font-weight: 700; line-height: 1.65; text-align: left; }
 .pickup-gate-sub { margin-top: 12rpx; color: #c2410c; font-size: 24rpx; line-height: 1.6; text-align: left; }
-.pickup-gate-skip { margin-top: 32rpx; }
 /* 申请调价弹窗 */
 .price-sheet-row { display: flex; align-items: center; justify-content: space-between; margin-top: 24rpx; }
 .price-sheet-label { color: #5b6b82; font-size: 26rpx; }

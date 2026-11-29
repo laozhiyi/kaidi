@@ -38,7 +38,7 @@
 .login-agreement-link { color:#397bc8; }
 .login-consent { margin-top:24rpx; padding-top:8rpx; border-top:1rpx solid #edf1f6; }
 .login-consent-choice { display:flex; align-items:center; justify-content:center; padding:24rpx 0; color:#51667e; font-size:24rpx; line-height:1.6; }
-.login-consent-choice checkbox { flex-shrink:0; margin-right:10rpx; }
+.login-consent-choice .profile-disclaimer-box { flex-shrink:0; }
 .login-consent-confirm { margin:0; border-radius:14rpx; background:#397bc8; color:#fff; font-size:28rpx; line-height:80rpx; }
 .login-consent-confirm::after { border:0; }
 .login-consent-confirm[disabled] { background:#dce5f0; color:#8494a9; }

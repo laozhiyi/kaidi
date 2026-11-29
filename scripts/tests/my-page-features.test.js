@@ -938,14 +938,14 @@ test('unsupported profile capabilities still allow profile completion after expl
   page.bindOpenEducationPicker(event({ kind: 'major' }));
   page.bindSelectEducation(event({ value: '软件工程' }));
   page.bindProfileFieldInput(event({ field: 'profileStudentId' }, '20240001'));
-  page.bindChooseStudentCard();
-  assert.equal(page.data.profileStudentCard[0], 'temp/new');
+  assert.equal(typeof page.bindChooseStudentCard, 'function');
+  // Student card upload is no longer part of the profile flow.
   page.bindDisclaimerTap();
   page.bindCampusChange(event({}, 0));
   await page.bindSubmitTap();
   assert.equal(page.data.saveError, '');
-  // 头像 + 学生证各选一次图片
-  assert.equal(h.images.length, 2);
+  // 头像只需上传一次；学生证不再显示或要求上传。
+  assert.equal(h.images.length, 1);
   assert.equal(h.calls.find(call => call.route === 'passport/register').params.mobile, '13912345678');
   assert.equal(h.calls.filter(call => /wechat_login|passport\/phone/.test(call.route)).length, 0);
   assert.equal(h.token.phoneVerified, false);

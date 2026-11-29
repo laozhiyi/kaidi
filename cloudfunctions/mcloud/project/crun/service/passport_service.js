@@ -29,7 +29,7 @@ function isArchivedStudentCard(fileId) {
 }
 
 function studentProofLocked(user, proof = studentProof(user.USER_FORMS)) {
- return user.USER_STATUS === 1 && Boolean(proof[0]) && isArchivedStudentCard(proof[1]);
+ return user.USER_STATUS === 1 && Boolean(proof[1]) && isArchivedStudentCard(proof[1]);
 }
 
 function newUser(projectId, userId, id, now) {
@@ -75,17 +75,17 @@ class PassportService extends BaseProjectService {
   const firstCompletion = !profileRules.isComplete(previous);
   const previousProof = studentProof(previous.USER_FORMS);
   const submittedProof = studentProof(forms);
-  const proofChanged = !sameStudentProof(submittedProof, previousProof);
-  const updatingProof = strictPhone && !registering && proofChanged;
+  const studentCardChanged = submittedProof[1] !== previousProof[1];
+  const updatingProof = strictPhone && !registering && studentCardChanged;
   if (updatingProof && studentProofLocked(previous, previousProof)) {
-   this.AppError('学号和学生证审核通过后不能自行修改，如需更正请联系客服');
+   this.AppError('学生证审核通过后不能自行修改，如需更正请联系客服');
   }
   if (firstCompletion || updatingProof) {
    const requiredError = profileRules.requiredForRegistration(forms);
    if (requiredError) this.AppError(requiredError);
   }
   const keepsArchivedCard = submittedProof[1] === previousProof[1] && isArchivedStudentCard(submittedProof[1]);
-  if (strictPhone && (firstCompletion || updatingProof) && !keepsArchivedCard) {
+  if (strictPhone && submittedProof[1] && (firstCompletion || updatingProof) && !keepsArchivedCard) {
    const fileId = submittedProof[1];
    const environment = config.CLOUD_ID;
    if (!environment || !fileId.startsWith('cloud://' + environment + '/') && !fileId.startsWith('cloud://' + environment + '.')) {
@@ -118,8 +118,8 @@ class PassportService extends BaseProjectService {
    if ((strictPhone || profileRules.isPhoneLoginEnabled()) && current.USER_MOBILE_VERIFIED === true && current.USER_MOBILE !== mobile) this.AppError('手机号已变化，请重新授权微信手机号后保存');
    const completing = !profileRules.isComplete(current);
    if (registering && !completing) return;
-   if (strictPhone && !sameStudentProof(studentProof(current.USER_FORMS), previousProof)) this.AppError('学生身份资料已更新，请刷新后再保存');
-   if (strictPhone && proofChanged && studentProofLocked(current, previousProof)) this.AppError('学号和学生证审核通过后不能自行修改，如需更正请联系客服');
+   if (strictPhone && studentProof(current.USER_FORMS)[1] !== previousProof[1]) this.AppError('学生证资料已更新，请刷新后再保存');
+   if (strictPhone && studentCardChanged && studentProofLocked(current, previousProof)) this.AppError('学生证审核通过后不能自行修改，如需更正请联系客服');
    if (completing) {
     const requiredError = profileRules.requiredForRegistration(forms);
     if (requiredError) this.AppError(requiredError);
@@ -138,16 +138,21 @@ class PassportService extends BaseProjectService {
    }
    data.USER_AGREEMENTS = accepted;
    // 停用用户重新提交资料后回到待审核，等管理员复核。
-   // 首次完成资料同样一律进入待审核，注册资料必须经人工审核才能使用。
-   if (wasDisabled) data.USER_STATUS = 0;
-   else if (data.USER_STATUS === 8 || updatingProof && !completing && data.USER_STATUS === 1) data.USER_STATUS = 0;
-   else if (completing) data.USER_STATUS = 0;
+   // 普通账号保存完整资料后默认通过；停用复审仍由管理员处理。
+   if (wasDisabled || current.USER_REVIEW_REQUIRED === true && current.USER_STATUS === 0) {
+    data.USER_STATUS = 0;
+    data.USER_REVIEW_REQUIRED = true;
+   } else data.USER_STATUS = 1;
    Object.assign(data, { USER_NAME: name, USER_MOBILE: mobile, USER_MOBILE_VERIFIED: data.USER_MOBILE_VERIFIED === true && data.USER_MOBILE === mobile,
     USER_PIC: pic, USER_FORMS: forms, USER_OBJ: dataUtil.dbForms2Obj(forms), USER_PROFILE_COMPLETE: true, USER_EDIT_TIME: now });
    await store.set(tx, 'identity_unique', phoneKey, { _pid: this.getProjectId(), userId, verified: data.USER_MOBILE_VERIFIED, updatedAt: now });
    await AccountService.recordMedia(tx, userId, [previous.USER_PIC, pic, forms]);
    await store.set(tx, 'user', id, data);
   });
+  try {
+   const saved = await UserModel.getOne({ USER_MINI_OPENID: userId });
+   await new (require('./invite_service.js'))().syncAcceptedStatus(userId, saved.USER_STATUS);
+  } catch (error) { console.warn('[invite] profile status sync failed', { code: error.code || 'INVITE_SYNC_ERROR' }); }
  }
  async register(userId,input){
   await this._saveProfile(userId,input,true);

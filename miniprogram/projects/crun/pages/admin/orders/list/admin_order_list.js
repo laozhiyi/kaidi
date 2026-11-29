@@ -3,14 +3,13 @@ const Ops = require('../../../../biz/operations_biz.js');
 Page({
   data: {
     list: [], page: 0, total: 0, hasMore: false, loading: false, refreshing: false, error: '',
-    searchDraft: '', search: '', status: -1, campusIndex: 0, campuses: ['全部校区'], campusError: false,
+    searchDraft: '', search: '', status: 3, campusIndex: 0, campuses: ['全部校区'], campusError: false,
     sortIndex: 0, sortLabels: ['最新发布', '最早发布', '费用从高到低', '费用从低到高'], overdue: false,
     statuses: [{ value: -1, label: '全部' }, { value: 0, label: '待接单' }, { value: 1, label: '已接单' }, { value: 4, label: '已取件' }, { value: 2, label: '待收货' }, { value: 3, label: '异常中' }, { value: 9, label: '已完成' }, { value: 99, label: '已取消' }]
   },
   onLoad(options = {}) {
     if (!UI.start(this)) return;
-    const status = Number(options.status);
-    this.setData({ status: this.data.statuses.some(item => item.value === status) ? status : -1, overdue: options.overdue === 'true' || options.overdue === true });
+    this.setData({ status: 3, overdue: options.overdue === 'true' || options.overdue === true });
     return Promise.allSettled([this.load(), this.loadCampuses()]);
   },
   onShow() {

@@ -71,19 +71,22 @@ async function harness(pickedUp = false) {
  };
 }
 
-test('both parties cannot enter exception handling after pickup or delivery', async () => {
+test('both parties can enter exception handling after pickup or delivery, then resume the original state', async () => {
  const h = await harness(true);
  assert.equal(h.stored().MAIL_STATUS, 4);
- for (const actor of ['poster', 'rider']) {
-  await assert.rejects(h.f.service.exceptionMail(actor, h.id, { requestId: h.f.req('exception-pickup-' + actor), reason: '物品损坏', note: '申请异常处理' }), /仅已接单、尚未取件的订单可反馈配送异常/);
-  assert.equal(h.stored().MAIL_STATUS, 4);
- }
+ await h.f.service.exceptionMail('poster', h.id, { requestId: h.f.req('exception-pickup'), reason: '物品损坏', note: '申请异常处理' });
+ assert.equal(h.stored().MAIL_STATUS, 3); assert.equal(h.stored().MAIL_EXCEPTION.previousStatus, 4);
+ assert.equal((await h.f.service.viewMail('poster', h.id)).MAIL_EXCEPTION_CAN_RESOLVE, true);
+ await h.f.service.resolveExceptionMail('poster', h.id, { requestId: h.f.req('resume-pickup-exception'), resolution: 'resume' });
+ assert.equal(h.stored().MAIL_STATUS, 4);
  await h.f.service.deliverMail('rider', h.id, { requestId: h.f.req('deliver-after-pickup'), note: '已送达', images: ['cloud://proof/delivered.png'] });
  assert.equal(h.stored().MAIL_STATUS, 2);
- for (const actor of ['poster', 'rider']) {
-  await assert.rejects(h.f.service.exceptionMail(actor, h.id, { requestId: h.f.req('exception-delivered-' + actor), reason: '联系不上', note: '申请异常处理' }), /仅已接单、尚未取件的订单可反馈配送异常/);
-  assert.equal(h.stored().MAIL_STATUS, 2);
- }
+ await h.f.service.exceptionMail('rider', h.id, { requestId: h.f.req('exception-delivered'), reason: '联系不上', note: '申请异常处理' });
+ assert.equal(h.stored().MAIL_STATUS, 3); assert.equal(h.stored().MAIL_EXCEPTION.previousStatus, 2);
+ assert.equal((await h.f.service.viewMail('rider', h.id)).MAIL_EXCEPTION_CAN_RESOLVE, true);
+ await assert.rejects(h.f.service.resolveExceptionMail('rider', h.id, { requestId: h.f.req('cancel-delivered-exception'), resolution: 'cancel' }), /取件后不能自行取消，请通过反馈解决/);
+ await h.f.service.resolveExceptionMail('rider', h.id, { requestId: h.f.req('resume-delivered-exception'), resolution: 'resume' });
+ assert.equal(h.stored().MAIL_STATUS, 2);
 });
 
 test('the exception applicant can resume or cancel while other participants cannot', async () => {
@@ -127,9 +130,15 @@ test('card pickup opens details for photo proof, and delivery only advances afte
  assert.equal(pickupPage.data.panel, 'pickup'); assert.equal(pickupPage.data.detailUI.primaryLabel, '已取件');
  await pickupPage.bindSubmitPanel(); assert.equal(h.stored().MAIL_STATUS, 1);
  pickupPage.setData({ images: ['pickup.jpg'] }); await pickupPage.bindSubmitPanel();
- // 快递代取提交取件凭证前先弹出「确认包裹大小」提醒，跳过后才真正提交。
+ // 必须手动确认；取消不提交，再次提交凭证后重新弹出确认。
  assert.equal(pickupPage.data.pickupGate, true); assert.equal(h.stored().MAIL_STATUS, 1);
- await pickupPage.bindPickupGateSkip(); assert.equal(pickupPage.data.pickupGate, false);
+ assert.equal(pickupPage._pickupTimer, undefined);
+ pickupPage.bindPickupGateCancel();
+ assert.equal(pickupPage.data.pickupGate, false); assert.equal(h.stored().MAIL_STATUS, 1);
+ assert.equal(h.commands.length, 0);
+ await pickupPage.bindPickupGateConfirm(); assert.equal(h.stored().MAIL_STATUS, 1);
+ await pickupPage.bindSubmitPanel(); assert.equal(pickupPage.data.pickupGate, true);
+ await pickupPage.bindPickupGateConfirm(); assert.equal(pickupPage.data.pickupGate, false);
  assert.equal(h.stored().MAIL_STATUS, 4);
  assert.deepEqual(Array.from(h.stored().MAIL_PICKUP_PROOF.images), ['cloud://delivery/proof-0']);
  pickupPage.onHide();
@@ -182,7 +191,7 @@ test('detail pickup and delivery use separate confirmations, and cancelling eith
  // 取件确认后先进入凭证面板：没有照片不提交，状态停在本页。
  assert.equal(page.data.panel, 'pickup'); assert.equal(h.commands.length, 0);
  await page.bindSubmitPanel(); assert.equal(h.stored().MAIL_STATUS, 1); assert.equal(page.data.panel, 'pickup');
- page.setData({ images: ['local-pickup.jpg'] }); await page.bindSubmitPanel(); await page.bindPickupGateSkip();
+ page.setData({ images: ['local-pickup.jpg'] }); await page.bindSubmitPanel(); await page.bindPickupGateConfirm();
  assert.equal(h.stored().MAIL_STATUS, 4); assert.equal(page.data.detailUI.primaryLabel, '已送达');
  assert.equal(page.data.detailUI.showProgress, true); assert.equal(page.data.detailUI.step, 2);
  assert.equal(h.commands.length, 1); assert.equal(page.data.panel, '');
@@ -287,7 +296,7 @@ test('proof entry is a single control and photo or video are mutually exclusive 
  assert.equal(page.data.video, 'clip.mp4');
 
  // 只有视频也能提交取件凭证，服务端同样接受。
- await page.bindSubmitPanel(); await page.bindPickupGateSkip();
+ await page.bindSubmitPanel(); await page.bindPickupGateConfirm();
  assert.equal(h.stored().MAIL_STATUS, 4);
  assert.equal(h.stored().MAIL_PICKUP_PROOF.images.length, 0);
  assert.equal(h.stored().MAIL_PICKUP_PROOF.video, 'cloud://delivery/video-0');

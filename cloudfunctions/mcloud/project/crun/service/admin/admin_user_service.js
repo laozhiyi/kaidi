@@ -187,7 +187,7 @@ class AdminUserService extends BaseProjectAdminService {
 		if (myAdmin && Roles.ofAdmin(myAdmin) === 'service' && Number(user.USER_STATUS) !== USER_STATUS_PENDING) this.AppError('客服只能审核待审核的账号');
 		// 通过 / 不通过都要求已提交注册资料；未完善资料的停用账号恢复时回到 0。
 		if ((next === 1 || next === 8) && !profileRules.isComplete(user)) this.AppError('该用户还没有提交注册资料，暂时无法审核');
-		let data = { USER_STATUS: Number(status), USER_CHECK_REASON: String(reason || '').trim() };
+		let data = { USER_STATUS: Number(status), USER_REVIEW_REQUIRED: false, USER_CHECK_REASON: String(reason || '').trim() };
 		if (data.USER_CHECK_REASON.length > 200) this.AppError('处理说明不能超过200字');
 		if (Number(status) === 8 && !data.USER_CHECK_REASON) this.AppError('请填写审核不通过的原因');
 		await UserModel.edit({ _id: user._id }, data);

@@ -30,14 +30,9 @@ function validationError({ name, mobile, pic, forms }) {
   return '';
 }
 const STUDENT_ID_RE = /^[A-Za-z0-9]{6,20}$/;
-const hasImage = value => {
-  const list = Array.isArray(value) ? value : [value];
-  return list.length > 0 && list.every(item => typeof item === 'string' && /^(?:cloud:\/\/|https?:\/\/)/.test(item));
-};
 /** Extra checks applied only when a profile is completed for the first time. */
 function requiredForRegistration(forms) {
   if (!STUDENT_ID_RE.test(String(formValue(forms, 'studentId') || '').trim())) return '请填写学号（6-20位字母或数字）';
-  if (!hasImage(formValue(forms, 'studentCard'))) return '请上传学生证照片';
   // 新版协议由 PassportService 校验版本并保存，历史免责声明不作为新版同意。
   return '';
 }

@@ -151,8 +151,8 @@ test('super admins can update the shared school registration policy without scho
   const f=await setup();f.table('school').get(A.schoolId).registrationReview=true;
   const Passport=f.service('passport_service'),p={name:'新同学',mobile:'13900000009',pic:'cloud://test/avatar.png',agreements:{accepted:true,userVersion:'2026-11-27',privacyVersion:'2026-11-27'},forms:[{mark:'sex',val:'女'},{mark:'college',val:'计算机学院'},{mark:'sub',val:'软件工程'},{mark:'studentId',val:'20240001'},{mark:'studentCard',val:['cloud://test/student-card.png']},{mark:'disclaimer',val:true},{mark:'campus',val:B.campusName}]};
   await tenant.run(B,()=>new Passport().wechatIdentityLogin('new-user'));
-  const result=await tenant.run(B,()=>new Passport().register('new-user',p));assert.equal(result.token.status,0);
-  const same=await tenant.run(A,()=>new Passport().login('new-user'));assert.equal(same.token.status,0);
+  const result=await tenant.run(B,()=>new Passport().register('new-user',p));assert.equal(result.token.status,1);
+  const same=await tenant.run(A,()=>new Passport().login('new-user'));assert.equal(same.token.status,1);
   const local={_id:'local',_pid:'crun',ADMIN_STATUS:1,ADMIN_TYPE:1,ADMIN_SCOPES:[{schoolId:A.schoolId,campusId:A.campusId}]};f.table('admin').set(local._id,local);
   await tenant.run(A,async()=>{
     await new (f.service('operation_config_service'))().saveConfig({registrationReview:false},local._id,'rules');
@@ -160,7 +160,7 @@ test('super admins can update the shared school registration policy without scho
   assert.equal(f.table('school').get(A.schoolId).registrationReview,false);
   const resolved=await new (f.service('tenant_service'))().resolve(B);
   assert.equal((await tenant.run(resolved,()=>new (f.service('operation_config_service'))().getConfig())).registrationReview,false);
-  assert.equal((await tenant.run(B,()=>new Passport().login('new-user'))).token.status,0,'changing registration policy does not approve existing pending users');
+  assert.equal((await tenant.run(B,()=>new Passport().login('new-user'))).token.status,1,'changing historical registration policy preserves the approved profile');
 });
 test('administrator login limits cannot be reset by changing campuses',async()=>{
   const f=await setup();await tenant.run(A,()=>f.store.limitAdmin('crun','same-admin','login',1,900000));

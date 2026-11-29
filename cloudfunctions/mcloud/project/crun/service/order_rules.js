@@ -131,16 +131,13 @@ function project(mail, userId, admin = false) {
   return Number.isFinite(at) && at > 0 && Number.isFinite(new Date(at).getTime()) ? at : 0;
  };
  const history = (Array.isArray(mail.MAIL_HISTORY) ? mail.MAIL_HISTORY : []).filter(item => item && typeof item === 'object');
- // 骑手放弃接单后订单重新上架：之前那位骑手的接单 / 取件记录不再算作当前进度。
- const lastRelease = history.map(item => item.action).lastIndexOf('release');
  out.MAIL_MILESTONES = {};
  for (const [field, actions] of [
   ['MAIL_ADD_TIME', ['publish']], ['MAIL_ACCEPT_TIME', ['accept']],
   ['MAIL_PICKUP_TIME', ['pickup']], ['MAIL_DELIVERED_TIME', ['deliver']],
   ['MAIL_OVER_TIME', ['confirm', 'finish', 'complete', 'admin_finish', 'resolve_complete']]
  ]) {
-  const pool = ['MAIL_ACCEPT_TIME', 'MAIL_PICKUP_TIME', 'MAIL_DELIVERED_TIME'].includes(field) ? history.slice(lastRelease + 1) : history;
-  const events = pool.filter(item => actions.includes(item.action) || field === 'MAIL_OVER_TIME' && item.action === 'resolve' && Number(item.status) === 9);
+  const events = history.filter(item => actions.includes(item.action) || field === 'MAIL_OVER_TIME' && item.action === 'resolve' && Number(item.status) === 9);
   const event = events.find(item => recordedTime(item.at, true));
   const at = recordedTime(mail[field]) || (event ? recordedTime(event.at, true) : 0);
   if (mail[field] !== undefined || at) out[field] = at;
@@ -159,7 +156,7 @@ function project(mail, userId, admin = false) {
  }
  out.mypost = mypost; out.myaccept = myaccept;
  out.status = LABELS[mail.MAIL_STATUS] || '状态未知'; if (mail.MAIL_STATUS === 0 && mail.MAIL_END_TIME < Date.now()) out.status = '已过期';
- out.overdue = ACTIVE.includes(mail.MAIL_STATUS) && mail.MAIL_DUE_TIME > 0 && mail.MAIL_DUE_TIME < Date.now();
+ out.overdue = [1, 3, 4].includes(mail.MAIL_STATUS) && mail.MAIL_DUE_TIME > 0 && mail.MAIL_DUE_TIME < Date.now();
  const exception = mail.MAIL_EXCEPTION && typeof mail.MAIL_EXCEPTION === 'object' ? mail.MAIL_EXCEPTION : null;
  const exceptionEvent = history.filter(item => item.action === 'exception').slice(-1)[0];
  const exceptionRole = exception && (exception.applicantRole || exceptionEvent && exceptionEvent.actor) || '';

@@ -31,7 +31,6 @@ class MailController extends Base {
  async remindReceipt() {return this._action('remindReceipt');}
  async proposePrice() {return this._action('proposePrice',{price:'must|string|max:12',reason:'must|string|max:100'},true);}
  async respondPrice() {return this._action('respondPrice',{decision:'must|string|max:10'});}
- async releaseMail() {return this._action('releaseMail');}
  async cancelMail() {return this._action('cancelMail',{note:'string|max:300'},true);}
  async finishMail() {return this._action('finishMail');}
  async deliverMail() {return this._action('deliverMail',{note:'string|max:300',mode:'string|max:10',images:'array',videos:'array'},true);}

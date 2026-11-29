@@ -14,7 +14,7 @@
       <view wx:if="{{loginError}}" class="profile-save-error login-error">{{loginError}}</view>
       <view class="login-consent">
         <view class="login-agreement">请阅读<text class="login-agreement-link" bindtap="bindAgreementTap">《用户服务协议》</text>和<text class="login-agreement-link" bindtap="bindViewPrivacy">《隐私政策》</text></view>
-        <checkbox-group bindchange="bindLoginConsentChange"><label class="login-consent-choice"><checkbox value="agree" checked="{{loginConsentChecked}}" disabled="{{identityLoggingIn || phoneAuthorizing || saving}}" color="#397bc8" />我已阅读并同意以上协议</label></checkbox-group>
+        <view class="login-consent-choice profile-disclaimer-check {{loginConsentChecked ? 'profile-disclaimer-on' : ''}}" bindtap="bindToggleLoginConsent" role="checkbox" aria-checked="{{loginConsentChecked}}" aria-label="我已阅读并同意以上协议"><view class="profile-disclaimer-box"><text wx:if="{{loginConsentChecked}}" class="icon-check"></text></view><text>我已阅读并同意以上协议</text></view>
         <button class="login-consent-confirm" bindtap="bindConfirmLoginConsent" loading="{{identityLoggingIn}}" disabled="{{!loginConsentChecked || identityLoggingIn || phoneAuthorizing || saving}}">{{identityLoggingIn ? '微信登录中' : phoneLoginEnabled ? '确认同意' : '确认微信登录'}}</button>
       </view>
     </view>
@@ -48,7 +48,7 @@
       <view wx:if="{{loginError || saveError}}" class="profile-save-error">{{saveError || loginError}}</view>
       <view class="login-consent">
         <view class="login-agreement">请阅读<text class="login-agreement-link" bindtap="bindAgreementTap">《用户服务协议》</text>和<text class="login-agreement-link" bindtap="bindViewPrivacy">《隐私政策》</text></view>
-        <checkbox-group bindchange="bindLoginConsentChange"><label class="login-consent-choice"><checkbox value="agree" checked="{{loginConsentChecked}}" disabled="{{identityLoggingIn || phoneAuthorizing || saving}}" color="#397bc8" />我已阅读并同意以上协议</label></checkbox-group>
+        <view class="login-consent-choice profile-disclaimer-check {{loginConsentChecked ? 'profile-disclaimer-on' : ''}}" bindtap="bindToggleLoginConsent" role="checkbox" aria-checked="{{loginConsentChecked}}" aria-label="我已阅读并同意以上协议"><view class="profile-disclaimer-box"><text wx:if="{{loginConsentChecked}}" class="icon-check"></text></view><text>我已阅读并同意以上协议</text></view>
         <button class="login-consent-confirm" bindtap="bindConfirmLoginConsent" loading="{{identityLoggingIn}}" disabled="{{!loginConsentChecked || identityLoggingIn || phoneAuthorizing || saving}}">{{identityLoggingIn ? '微信登录中' : phoneLoginEnabled ? '确认同意' : '确认微信登录'}}</button>
       </view>
     </form>

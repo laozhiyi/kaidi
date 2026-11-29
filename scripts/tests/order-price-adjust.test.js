@@ -117,53 +117,6 @@ test('详情页的调价卡片按角色与状态区分', () => {
   assert.equal(MailUI.priceAdjust(base({ myaccept: true, MAIL_OBJ: { serviceType: 'send' } })).visible, false);
 });
 
-// ---- 调价未达成：骑手放弃接单，订单按原价重新上架 ----
-test('调价被拒后骑手放弃接单：订单回到待接单、价格不变、通知发布人，原骑手不能再接', async () => {
-  const f = await accepted();
-  const from = f.mail().MAIL_TOTAL_FEE;
-  await assert.rejects(() => f.service.releaseMail('rider', f.id, { requestId: f.req('early-release') }), /被拒绝后才能放弃/);
-  await propose(f, ((from + 300) / 100).toFixed(2));
-  await assert.rejects(() => f.service.releaseMail('rider', f.id, { requestId: f.req('pending-release') }), /被拒绝后才能放弃/);
-  await respond(f, 'reject');
-  await assert.rejects(() => f.service.releaseMail('poster', f.id, { requestId: f.req('poster-release') }), /骑手可放弃/);
-
-  await f.service.releaseMail('rider', f.id, { requestId: f.req('release') });
-  const mail = f.mail();
-  assert.equal(mail.MAIL_STATUS, 0);
-  assert.equal(mail.MAIL_ACCEPT_USER_ID, '');
-  assert.equal(mail.MAIL_TOTAL_FEE, from, '按原价重新发布');
-  assert.equal(mail.MAIL_PRICE_ADJUST, null, '新骑手重新获得调价次数');
-  assert.equal(mail.MAIL_ACCEPT_TIME, undefined);
-  assert.deepEqual(f.notes('release').map(row => row.userId), ['poster']);
-  assert.match(f.notes('release')[0].content, /重新发布/);
-
-  await assert.rejects(() => f.service.acceptMail('rider', f.id, { requestId: f.req('reaccept') }), /已放弃过/);
-  await f.service.acceptMail('rider2', f.id, { requestId: f.req('accept2') });
-  assert.equal(f.mail().MAIL_STATUS, 1);
-  assert.equal(f.mail().MAIL_ACCEPT_USER_ID, 'rider2');
-});
-
-test('重新上架的订单不显示上一位骑手的接单进度', async () => {
-  const f = await accepted();
-  await propose(f, ((f.mail().MAIL_TOTAL_FEE + 100) / 100).toFixed(2));
-  await respond(f, 'reject');
-  await f.service.releaseMail('rider', f.id, { requestId: f.req('release') });
-  const rules = f.load('order_rules.js');
-  const view = rules.project(f.mail(), 'poster');
-  assert.equal(view.MAIL_ACCEPT_TIME, undefined);
-  assert.notEqual(view.MAIL_MILESTONES.MAIL_ACCEPT_TIME, true, '进度里不再算作已接单');
-  assert.ok(view.MAIL_ADD_TIME > 0, '发布时间仍然保留');
-});
-
-test('详情页：调价被拒后骑手才看到「放弃接单」', () => {
-  const base = extra => ({ MAIL_STATUS: 1, MAIL_TOTAL_FEE: 300, MAIL_OBJ: { serviceType: 'take' }, myaccept: true, ...extra });
-  const record = status => ({ status, from: 300, to: 600, reason: '实际是大件', count: 1 });
-  assert.equal(MailUI.priceAdjust(base({ MAIL_PRICE_ADJUST: record('rejected') })).canRelease, true);
-  for (const status of ['pending', 'agreed']) assert.equal(MailUI.priceAdjust(base({ MAIL_PRICE_ADJUST: record(status) })).canRelease, false);
-  assert.equal(MailUI.priceAdjust(base({})).canRelease, false);
-  assert.equal(MailUI.priceAdjust(base({ myaccept: false, mypost: true, MAIL_PRICE_ADJUST: record('rejected') })).canRelease, false);
-});
-
 // ---- 上楼费：选了「需要送上楼」才能填，下单时加，骑手接单前可见，计入总价 ----
 const withTip = (f, tip, upstairs = true) => [...f.forms().filter(x => x.mark !== 'tip' && x.mark !== 'upstairs'),
  { mark: 'upstairs', val: upstairs }, { mark: 'tip', title: '上楼费', type: 'int', val: tip }];
@@ -205,21 +158,6 @@ test('详情页显示「含上楼费」，没有上楼费时不显示', () => {
   assert.equal(MailUI.detail(mail(2), now).tipText, '含上楼费 ¥2');
   assert.equal(MailUI.detail(mail(0), now).tipText, '');
   assert.equal(MailUI.detail({ ...mail(2), MAIL_OBJ: { serviceType: 'send', price: 5, tip: 2 } }, now).tipText, '');
-});
-
-test('先同意过调价、后一次被拒再放弃接单：订单恢复为发布人最初的价格', async () => {
-  const f = await accepted();
-  const original = f.mail().MAIL_TOTAL_FEE;
-  await propose(f, ((original + 500) / 100).toFixed(2), '实际是大件', 'p1');
-  await respond(f, 'agree', 'r1');
-  assert.equal(f.mail().MAIL_TOTAL_FEE, original + 500);
-  await propose(f, ((original + 1200) / 100).toFixed(2), '包裹超重', 'p2');
-  assert.equal(f.mail().MAIL_PRICE_ADJUST.base, original, '多次申请仍记住最初价格');
-  await respond(f, 'reject', 'r2');
-  await f.service.releaseMail('rider', f.id, { requestId: f.req('release') });
-  assert.equal(f.mail().MAIL_TOTAL_FEE, original);
-  assert.equal(f.mail().MAIL_OBJ.price, original / 100);
-  assert.match(f.notes('release')[0].content, new RegExp('¥' + (original / 100).toFixed(2).replace('.', '\.')));
 });
 
 test('异常恢复到待收货后重新计时 8 小时，不会被立刻自动确认', async () => {

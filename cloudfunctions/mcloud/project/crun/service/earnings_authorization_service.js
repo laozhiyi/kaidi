@@ -120,8 +120,7 @@ class EarningsAuthorizationService {
   const mode = await store.transaction(async tx => {
    const order = await store.get(tx, 'mail', orderId);
    if (!order || order._pid !== 'crun' || order.MAIL_STATUS !== 0 || order.MAIL_ACCEPT_USER_ID ||
-       order.MAIL_USER_ID === userId || order.MAIL_ADMIN_DELETED === true || order.MAIL_END_TIME <= Date.now() ||
-       (order.MAIL_RELEASED_RIDERS || []).includes(userId)) throw new AppError('该订单暂不可接取，请查看其他订单');
+       order.MAIL_USER_ID === userId || order.MAIL_ADMIN_DELETED === true || order.MAIL_END_TIME <= Date.now()) throw new AppError('该订单暂不可接取，请查看其他订单');
    if (order.MAIL_PAYMENT_MODE === 'offline') return 'offline';
    if (order.MAIL_PAYMENT_MODE === 'adapay') {
     if (order.MAIL_PAY_STATUS !== 1 || order.MAIL_REFUND_STATUS) throw new AppError('订单尚未确认付款');

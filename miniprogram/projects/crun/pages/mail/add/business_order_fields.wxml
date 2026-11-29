@@ -24,7 +24,7 @@
      </view>
     </view>
     <view wx:if="{{serviceType === 'take'}}" class="pub-size-guide pub-view">
-     <view class="pub-size-guide-warning pub-view">请按实际大小选择哦！若现场发现超大/超重，请双方协商补差价哦~~~</view>
+     <view class="pub-size-guide-warning pub-view">请按实际大小选择哦！请点击参考按钮查看。若现场发现超大/超重，请双方协商补差价哦~~~</view>
     </view>
     <view wx:if="{{packageItems.length}}" class="pub-package-details pub-view">
      <view class="pub-detail-head pub-view"><text class="pub-detail-title pub-text">每件包裹信息</text><text class="pub-fee-floor pub-text">每件 1 元起步</text></view>

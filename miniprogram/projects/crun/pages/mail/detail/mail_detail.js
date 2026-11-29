@@ -162,7 +162,6 @@ Page({
  // 价格协商按钮只在「我的订单详情」中渲染；公共详情页统一转去处理。
  bindPriceRespond() { return this.bindManageTap(); },
  bindOpenPriceSheet() { return this.bindManageTap(); },
- bindReleaseOrder() { return this.bindManageTap(); },
  async bindAcceptTap() {
   const mail = this.data.mail;
   if (this.data.isLoad !== true || !mail || !mail._id || !mail.canAccept || this._accepting) return;

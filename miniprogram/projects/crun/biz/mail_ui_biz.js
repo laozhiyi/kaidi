@@ -132,8 +132,6 @@ function priceAdjust(mail) {
  const used = Number(adjust && adjust.count || 0);
  const pending = !!adjust && adjust.status === 'pending' && status === 1;
  const canPropose = !!mail.myaccept && status === 1 && !pending && used < PRICE_ADJUST_MAX;
- // 调价被拒后骑手可以放弃接单，订单按原价重新上架。
- const canRelease = !!mail.myaccept && status === 1 && !!adjust && adjust.status === 'rejected';
  const info = adjust ? { from: money(adjust.from), to: money(adjust.to), reason: adjust.reason || '' } : {};
  let tone = '', title = '', note = '';
  if (pending) {
@@ -143,11 +141,11 @@ function priceAdjust(mail) {
  } else if (adjust && adjust.status === 'agreed') {
   tone = 'agreed'; title = '发布人已同意调价'; note = '本单费用已调整为 ¥' + info.to;
  } else if (adjust && adjust.status === 'rejected') {
-  tone = 'rejected'; title = '发布人未同意调价'; note = '本单仍按 ¥' + info.from + ' 计费' + (mail.myaccept ? '；不合适可以放弃接单，订单会按原价重新发布给其他骑手' : '');
+  tone = 'rejected'; title = '发布人未同意调价'; note = '本单仍按 ¥' + info.from + ' 计费' + (mail.myaccept ? '；如有疑问可联系发布人或提交异常' : '');
  } else if (adjust && adjust.status === 'withdrawn') {
   tone = 'withdrawn'; title = '调价申请已撤回'; note = '骑手已提交取件凭证，本单按 ¥' + info.from + ' 计费';
  }
- return { visible: !!tone || canPropose, tone, title, note, pending, canPropose, canRelease, canRespond: pending && !!mail.mypost,
+ return { visible: !!tone || canPropose, tone, title, note, pending, canPropose, canRespond: pending && !!mail.mypost,
   hasRecord: !!tone, left: Math.max(0, PRICE_ADJUST_MAX - used), ...info };
 }
 // 订单结束后 10 天清理凭证：已清理显示日期，已结束未清理显示预告，其余状态不显示。
@@ -206,7 +204,7 @@ function detail(mail, now = Date.now()) {
  else if (participant && status === 9) { primary = 'done'; primaryLabel = mail.mypost ? '已收货' : mail.myaccept ? '已送达' : '订单已完成'; }
  else if (canResolveException) { primary = 'resolve_exception'; primaryLabel = '处理异常订单'; }
  else if (phone) { primary = 'contact'; primaryLabel = mail.mypost ? '联系骑手' : '联系发布者'; }
- const actions = { overdue: '已超过预计送达时间', archive: '订单已归档', expire: '已超过接单截止时间', hold: '管理员已介入', resume: '配送已恢复', admin_cancel: '管理员已取消订单', admin_finish: '管理员已完结订单', publish: '订单已发布', accept: '骑手已接单', pickup: '骑手已取件，开始配送', edit: '订单信息已更新', deliver: '骑手已提交送达凭证', update_proof: '骑手已更新送达凭证', price_propose: '骑手申请调整费用', price_respond: '发布人已处理调价申请', release: '骑手放弃接单，订单已重新发布', finish: '已确认收货', confirm: '已确认收货', cancel: '订单已取消', exception: '已提交配送异常', resolve: '异常处理已更新', resolve_exception: '异常申请人已处理', media_purge: '凭证照片和视频已清理' };
+ const actions = { overdue: '已超过预计送达时间', archive: '订单已归档', expire: '已超过接单截止时间', hold: '管理员已介入', resume: '配送已恢复', admin_cancel: '管理员已取消订单', admin_finish: '管理员已完结订单', publish: '订单已发布', accept: '骑手已接单', pickup: '骑手已取件，开始配送', edit: '订单信息已更新', deliver: '骑手已提交送达凭证', update_proof: '骑手已更新送达凭证', price_propose: '骑手申请调整费用', price_respond: '发布人已处理调价申请', finish: '已确认收货', confirm: '已确认收货', cancel: '订单已取消', exception: '已提交配送异常', resolve: '异常处理已更新', resolve_exception: '异常申请人已处理', media_purge: '凭证照片和视频已清理' };
  const history = mail.mypost && Array.isArray(mail.MAIL_HISTORY) ? mail.MAIL_HISTORY.filter(x => x && typeof x === 'object').map((x, i) => ({
   id: x.id || String(i), title: actions[x.action] || '订单状态已更新', note: x.note || '',
   actor: x.actor === 'admin' ? '管理员' : x.actor === 'poster' ? '发布者' : x.actor === 'rider' ? '骑手' : '系统', time: time(x.at) || '时间待确认'
@@ -236,7 +234,7 @@ function detail(mail, now = Date.now()) {
   // 已送达待确认时不再暴露发布人电话，改为站内提醒。
   hideContactCall: !!(mail.myaccept && status === 2), contactHidden,
   canUpdateProof: !!mail.myaccept && status === 2 && !!mail.MAIL_DELIVERY_PROOF, proofUpdatedAt: time(mail.MAIL_DELIVERY_PROOF && mail.MAIL_DELIVERY_PROOF.updatedAt),
-  primary, primaryLabel, receipt: receipt(mail, now), history, canException: participant && status === 1, canResolveException, canCancel: !(mail.MAIL_PICKUP_TIME > 0) && !!(!!mail.mypost && [-1,0].includes(status) || participant && (status === 1 || status === 3 && mail.MAIL_EXCEPTION && mail.MAIL_EXCEPTION.previousStatus === 1 && mail.MAIL_EXCEPTION.reason !== '管理员介入'))
+  primary, primaryLabel, receipt: receipt(mail, now), history, exceptionGuidance: participant && [1, 2, 3, 4].includes(status), exceptionAfterPickup: Number(mail.MAIL_PICKUP_TIME) > 0 || [2, 4].includes(status), canException: participant && [1, 2, 4].includes(status), canResolveException, canCancel: !(mail.MAIL_PICKUP_TIME > 0) && !!(!!mail.mypost && [-1,0].includes(status) || participant && (status === 1 || status === 3 && mail.MAIL_EXCEPTION && mail.MAIL_EXCEPTION.previousStatus === 1 && mail.MAIL_EXCEPTION.reason !== '管理员介入'))
  };
 }
 module.exports = { COMMISSION_RATE, time, service, receipt, progress, detail, requirementText, requirementTags, priceAdjust, commission, mediaPurgeNotice, deliveryAddress: Address.formatOrderAddress };
