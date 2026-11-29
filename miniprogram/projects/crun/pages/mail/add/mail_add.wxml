@@ -81,8 +81,9 @@
     <view wx:if="{{formEndFocus}}" class="pub-validation pub-view">{{formEndFocus}}</view>
      <view class="pub-cutoff-row pub-view">
      <view class="pub-cutoff-label pub-view"><text class="pub-text">接单截止</text></view>
-     <endtime-picker value="{{endAtInput}}" form-end="{{formEnd}}" lead="{{expectLead}}" disabled="{{submitting}}" bind:select="bindEndAtSelect" />
+     <endtime-picker value="" form-end="{{formEnd}}" lead="{{600000}}" disabled="{{true}}" />
     </view>
+    <view class="pub-caption pub-view">最晚送达前10分钟截止接单，届时无人接单将自动取消</view>
    </view>
 <view wx:if="{{config.urgentEnabled}}" class="pub-card pub-options pub-view">
     <view class="pub-option-row pub-view"><view class="pub-view"><view class="pub-option-label pub-view">加急 <text class="pub-urgent-tag pub-text">可选</text></view><view class="pub-caption pub-view">优先处理，预计 {{config.urgentMinutes}} 分钟内完成</view></view><switch class="pub-switch" checked="{{urgent}}" color="#397bc8" bindchange="bindUrgentChange"/></view>

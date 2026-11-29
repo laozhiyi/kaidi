@@ -6,10 +6,10 @@
       <view class="my-name">{{user ? (user.USER_NAME || '微信用户') : '欢迎来到云速取'}}</view>
       <view class="my-profile-desc">
         <text wx:if="{{user && user.USER_ROLE}}" class="my-status">工作人员账号 · 请从“设置与后台管理”处理客服咨询</text>
-        <text wx:elif="{{user && user.USER_STATUS==9}}" class="my-status">账号已停用</text>
+        <text wx:elif="{{user && user.USER_STATUS==9}}" class="my-status">账号已停用：可重新填写资料提交复审，或在消息中心查看停用原因</text>
         <text wx:elif="{{user && !user.USER_PROFILE_COMPLETE}}" class="my-status">已登录，发单或接单前完善联系资料</text>
-        <text wx:elif="{{user && user.USER_STATUS==0}}" class="my-status">待审核：可发单，审核通过后才算注册成功并可接单</text>
-        <text wx:elif="{{user && user.USER_STATUS==8}}" class="my-status">审核未通过，请修改资料</text>
+        <text wx:elif="{{user && user.USER_STATUS==0}}" class="my-status">待审核：审核通过后才算注册成功；结果见消息中心</text>
+        <text wx:elif="{{user && user.USER_STATUS==8}}" class="my-status">审核未通过，请按消息中心的说明修改资料</text>
         <text wx:else>{{user || hasSession ? '查看或修改个人资料' : '点击微信登录'}}</text>
       </view>
     </view>

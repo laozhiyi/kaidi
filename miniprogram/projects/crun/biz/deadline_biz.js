@@ -62,9 +62,11 @@ function normalizePoint(point, now, lead, isEnd = false) {
 }
 
 function defaultRange(now = Date.now(), lead = 0) {
-  const min = earliest(now, lead);
-  const start = Math.ceil(min / MINUTE) * MINUTE + 3 * 3600000;
-  return { start: endpoint(start), end: endpoint(start + 30 * MINUTE) };
+  // 默认从 10 分钟后开始，按分钟向上取整，避免不足 10 分钟。
+  const start = Math.ceil((now + 10 * MINUTE) / MINUTE) * MINUTE;
+  // 最晚时间同时留足配送时长和 10 分钟接单余量。
+  const end = Math.max(start + 30 * MINUTE, Math.ceil((now + Math.max(0, Number(lead) || 0) + 10 * MINUTE) / MINUTE) * MINUTE);
+  return { start: endpoint(start), end: endpoint(end) };
 }
 
 // 以某个时间点为起点生成区间：起点不早于 now+lead，宽度固定 30 分钟。

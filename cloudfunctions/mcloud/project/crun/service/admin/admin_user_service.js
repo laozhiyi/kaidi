@@ -195,7 +195,36 @@ class AdminUserService extends BaseProjectAdminService {
 		await this._syncInvite(user, Number(status));
 		// 停用或恢复账号时同步后台会话，避免已登录的后台令牌继续生效。
 		await new AdminMgrService().setUserAdminActive(user, Number(status) !== 9);
+		// 状态调整写入消息中心，让用户看到审核结论与处理说明。
+		await this._notifyStatus(user, Number(status), data.USER_CHECK_REASON);
 		return { id: user._id, status: Number(status) };
+	}
+
+	/**
+	 * 把审核结论写进用户消息中心。处理说明原文带给用户，
+	 * 停用与恢复同样通知，避免用户只能靠猜测账号为何不能用。
+	 */
+	async _notifyStatus(user, status, reason) {
+		const titles = { 0: '资料已提交，等待审核', 1: '审核已通过', 8: '审核未通过', 9: '账号已停用' };
+		const defaults = { 0: '你的资料已提交，管理员正在审核，请留意消息中心。', 1: '你的注册资料已审核通过，现在可以正常发布和接单了。',
+			8: '你的注册资料未通过审核，请按说明修改后重新提交。', 9: '你的账号已被停用，如有疑问请联系校区客服。' };
+		const title = titles[status] || '账号状态已更新';
+		const content = String(reason || '').trim() ? defaults[status] + '\n处理说明：' + String(reason).trim() : defaults[status];
+		const userId = user.USER_MINI_OPENID || '';
+		if (!userId) return;
+		const store = require('../operation_store.js');
+		const now = Date.now();
+		try {
+			await store.transaction(async tx => {
+				await store.set(tx, 'notification', store.key('user_status', user._id, status, now), {
+					_pid: this.getProjectId(), userId, title, content, review: true, createdAt: now, read: false,
+					delivery: 'skipped', attempts: 0, nextAttemptAt: 0,
+				});
+			});
+		} catch (error) {
+			// 通知写入失败不影响审核结果：审核状态已经落库。
+			console.warn('[user_status] 审核通知写入失败', error);
+		}
 	}
 
 	/**

@@ -7,20 +7,43 @@ const vm = require('node:vm');
 const { fixture } = require('../test-support/operations-fixture.cjs');
 const { concurrentTransactions } = require('../test-support/concurrent-transactions.cjs');
 
-test('acceptance cutoff is based on latest delivery and allows an earlier custom cutoff', async () => {
+test('acceptance cutoff is ten minutes before latest delivery and ignores custom cutoffs', async () => {
   const f = fixture();
   const now = Date.now(), minute = 60000;
   const format = at => new Date(at + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ');
   const start = Math.ceil((now + 30 * minute) / minute) * minute;
   const end = Math.ceil((now + 6 * 3600000) / minute) * minute;
-  const cutoff = end - f.config.deliveryMinutes * minute;
+  const cutoff = end - 10 * minute;
   const forms = endAt => [...f.forms(), { mark: 'formEnd', val: format(start) + ' ~ ' + format(end) },
     ...(endAt === undefined ? [] : [{ mark: 'endAt', val: format(endAt) }])];
   const id = await f.publish({ forms: forms() });
   assert.equal(f.table('mail').get(id).MAIL_END_TIME, cutoff);
   const custom = await f.publish({ forms: forms(cutoff), requestId: f.req('custom-cutoff') });
   assert.equal(f.table('mail').get(custom).MAIL_END_TIME, cutoff);
-  await assert.rejects(f.publish({ forms: forms(cutoff + minute), requestId: f.req('late-cutoff') }), /最晚送达/);
+  const customLater = await f.publish({ forms: forms(cutoff + minute), requestId: f.req('late-cutoff') });
+  assert.equal(f.table('mail').get(customLater).MAIL_END_TIME, cutoff);
+  const customEarlier = await f.publish({ forms: forms(cutoff - 30 * minute), requestId: f.req('early-cutoff') });
+  assert.equal(f.table('mail').get(customEarlier).MAIL_END_TIME, cutoff);
+});
+
+test('unclaimed orders cancel at the fixed cutoff while accepted orders remain active', async () => {
+  const f = fixture(), waiting = await f.publish();
+  const accepted = await f.publish({ requestId: f.req('accepted-before-cutoff') });
+  await f.service.acceptMail('rider', accepted, { requestId: f.req('accept-before-cutoff') });
+  const cutoff = f.table('mail').get(waiting).MAIL_END_TIME;
+  const maintenance = new (f.load('maintenance_service.js'))();
+  const originalNow = Date.now;
+  try {
+    Date.now = () => cutoff - 1;
+    await maintenance._sweep(waiting, 'expire');
+    assert.equal(f.table('mail').get(waiting).MAIL_STATUS, 0);
+    Date.now = () => cutoff + 1;
+    await assert.rejects(f.service.acceptMail('rider', waiting, { requestId: f.req('too-late') }), /截止/);
+    await maintenance._sweep(waiting, 'expire');
+    await maintenance._sweep(accepted, 'expire');
+    assert.equal(f.table('mail').get(waiting).MAIL_STATUS, 99);
+    assert.equal(f.table('mail').get(accepted).MAIL_STATUS, 1);
+  } finally { Date.now = originalNow; }
 });
 
 test('100 overlapping riders can claim an order only once, with one quota and atomic history/notifications', async () => {

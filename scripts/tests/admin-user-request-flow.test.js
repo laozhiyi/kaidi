@@ -128,7 +128,7 @@ function requestFixture() {
     page: relative => harness(relative, (route, params) => Ops.get(route, params)) };
 }
 
-async function registered(f) {
+async function registered(f, approved = false) {
   const login = await f.passport.wechatIdentityLogin('sample-user-openid');
   assert.equal(login.token.phoneVerified, false);
   assert.equal(login.token.profileComplete, false);
@@ -136,6 +136,8 @@ async function registered(f) {
     agreements:{accepted:true,userVersion:'2026-11-27',privacyVersion:'2026-11-27'},forms: [{ mark: 'sex', val: '男' }, { mark: 'college', val: '计算机学院' }, { mark: 'sub', val: '软件工程' }, { mark: 'studentId', val: '20240001' }, { mark: 'studentCard', val: ['cloud://test/student-card.png'] }, { mark: 'disclaimer', val: true },
       { mark: 'campus', title: '校区', val: '育才校区' }] });
   const id = f.store.key('crun', 'user', result.token.id);
+  // 注册一律待审核；需要邀请码等已注册权益时，测试先把账号置为审核通过。
+  if (approved) f.table('user').get(id).USER_STATUS = 1;
   return { token: result.token, id, row: f.table('user').get(id) };
 }
 
@@ -146,7 +148,8 @@ test('registered login reaches user details through the real request and model l
   assert.equal(row.USER_LOGIN_CNT, 1);
   f.table('user').set('foreign-user', { ...copy(row), _id: 'foreign-user', _pid: 'another-project' });
   const list = f.page('user/list/admin_user_list.js');
-  await list.page.onLoad({ status: '1' });
+  // 注册后处于待审核（0），列表按待审核筛选。
+  await list.page.onLoad({ status: '0' });
   list.page.bindInput({ detail: { value: '同学[1]' } });
   await list.page.bindSearch();
   assert.deepEqual(Array.from(list.page.data.list, user => user.userId), [id]);
@@ -167,7 +170,8 @@ test('registered login reaches user details through the real request and model l
     assert.equal((await f.passport.login(token.id)).token.status, status);
     assert.equal(detail.page.data.busy, false);
   }
-  assert.equal(f.table('user').get('foreign-user').USER_STATUS, 1);
+  // 复制出的外校区用户保持注册后的待审核状态，不受本次审核影响。
+  assert.equal(f.table('user').get('foreign-user').USER_STATUS, 0);
   const statusWrites = f.writes.filter(write => Object.hasOwn(write.data, 'USER_STATUS'));
   assert.equal(statusWrites.length, 2);
   assert.ok(statusWrites.every(write => write.where._id === id && write.where._pid === 'crun'));
@@ -206,7 +210,8 @@ test('an expired administrator session ends user reads and mutations, preserves 
   detail.page.bindReason({ detail: { value: '保留尚未提交的处理说明' } });
   f.admin.ADMIN_TOKEN_TIME = 0;
   await settles(detail.page.bindStatus(tap({ status: 9 })));
-  assert.equal(row.USER_STATUS, 1);
+  // 注册后处于待审核（0）；管理员会话过期使这次状态变更没有生效。
+  assert.equal(row.USER_STATUS, 0);
   assert.equal(detail.page.data.busy, false);
   assert.equal(detail.page.data.reason, '保留尚未提交的处理说明');
   assert.equal(detail.events.length, 0);
@@ -239,8 +244,8 @@ test('registration binds the invite immediately and every later review decision 
   const accept = f.table('invite').get(acceptId);
   assert.ok(accept, '注册时就必须把邀请关系写下来，而不是等客户端事后补');
   assert.equal(accept.INV_USER_ID, 'inviter-openid');
-  assert.equal(accept.INV_STATUS, 1, '示例学校未开审核，注册完成即可算已注册');
-  assert.equal((await invites.getMyInviteStat('inviter-openid')).accepted, 1);
+  assert.equal(accept.INV_STATUS, 0, '注册一律待审核，绑定关系先记 0，不计入已注册');
+  assert.equal((await invites.getMyInviteStat('inviter-openid')).accepted, 0);
 
   const userId = f.store.key('crun', 'user', 'sample-user-openid');
   // 待审核：绑定关系先记 0，不计入已注册。
@@ -273,6 +278,8 @@ test('a wrong invite code at registration never blocks the profile; the reason i
   await f.passport.wechatIdentityLogin('sample-user-openid');
   const result = await f.passport.register('sample-user-openid', { name: '填错码的人', mobile: '13900000004', pic: 'cloud://test/avatar.png',
     inviteCode: 'zzzzzz', agreements:{accepted:true,userVersion:'2026-11-27',privacyVersion:'2026-11-27'},forms: profileForms });
+  // 邀请码属于已注册用户的权益，测试先把账号置为审核通过。
+  f.table('user').get(f.store.key('crun', 'user', 'sample-user-openid')).USER_STATUS = 1;
   assert.equal(result.token.profileComplete, true, '资料照常保存');
   assert.equal(result.invite.accepted, false);
   assert.match(result.invite.reason, /邀请码无效/);
@@ -298,7 +305,7 @@ test('a valid code typed at registration binds; the profile page then reports it
 test('editing the profile later can bind a code once; own code, bad code and a second bind are refused', async () => {
   const f = requestFixture(), invites = new (f.service('invite_service'))();
   const first = await inviterCode(f, 'inviter-openid'), second = await inviterCode(f, 'inviter2-openid');
-  const { token } = await registered(f);
+  const { token } = await registered(f, true);
   const own = (await invites.getMyInviteInfo(token.id)).code;
   assert.equal((await invites.getMyInviteInfo(token.id)).bound, false);
   assert.match((await invites.acceptInvite(token.id, own)).reason, /不能使用自己的邀请码/);

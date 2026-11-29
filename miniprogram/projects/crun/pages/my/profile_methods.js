@@ -146,7 +146,7 @@ function applyUser(page, user) {
   const savedMajor = String(ProfileBiz.formValue(forms, 'sub') || '').trim();
   const cleanMajor = savedMajor.split(/[（(]/, 1)[0].trim();
   const major = majorsForCollege(college).includes(cleanMajor) ? cleanMajor : savedMajor;
-  page.setData(Object.assign({ phoneVerified: user.USER_MOBILE_VERIFIED === true, accountStatus: typeof user.USER_STATUS === 'number' ? user.USER_STATUS : -1, formName: user.USER_NAME || '', formMobile: user.USER_MOBILE || '', formPic: user.USER_PIC || '', formForms: forms, fields: projectSetting.USER_FIELDS, genderOptions: ['男', '女'], profileSex: String(ProfileBiz.formValue(forms, 'sex') || ''), profileCollege: college, profileSub: major,
+  page.setData(Object.assign({ phoneVerified: user.USER_MOBILE_VERIFIED === true, accountStatus: typeof user.USER_STATUS === 'number' ? user.USER_STATUS : -1, disabledReapply: user.USER_STATUS === 9, formName: user.USER_NAME || '', formMobile: user.USER_MOBILE || '', formPic: user.USER_PIC || '', formForms: forms, fields: projectSetting.USER_FIELDS, genderOptions: ['男', '女'], profileSex: String(ProfileBiz.formValue(forms, 'sex') || ''), profileCollege: college, profileSub: major,
     originalProfileCollege: college, originalProfileMajor: major, profileMajorManual: false,
     profileStudentId: String(ProfileBiz.formValue(forms, 'studentId') || ''), studentProofLocked: user.studentProofLocked === true,
     profileStudentCard: [].concat(ProfileBiz.formValue(forms, 'studentCard') || []).filter(value => typeof value === 'string' && value).slice(0, 1),
@@ -573,6 +573,7 @@ function bindSaveAddress() {
 function finishProfile(page) {
   const myPage = '/projects/crun/pages/my/index/my_index';
   const { accountStatus, returnToPublish } = page.data;
+  // 待审核与停用账号提交资料后都停在待审核，不能当成完成直接跳走。
   if (accountStatus !== undefined && accountStatus !== 1 && !(accountStatus === 0 && returnToPublish)) return wx.switchTab({ url: myPage });
   const returnUrl = page.data.retUrl;
   if (returnUrl === 'back' && getCurrentPages().length > 1) return wx.navigateBack();
@@ -668,11 +669,12 @@ async function bindSubmitTap(e) {
     }
     const studentId = String(this.data.profileStudentId || '').trim();
     // Required on first registration; legacy accounts may leave it empty when editing.
-    if (!this.data.isEdit || studentId) {
+    // 停用账号重新提交资料时同样要求学号与学生证，供管理员复核。
+    if (!this.data.isEdit || this.data.disabledReapply || studentId) {
       if (!STUDENT_ID_RE.test(studentId)) throw Guide.invalid('studentId', studentId ? '学号为6-20位字母或数字' : '请填写学号');
     }
     const studentCard = (this.data.profileStudentCard || []).filter(value => typeof value === 'string' && value);
-    if (!this.data.isEdit && !studentCard.length) throw Guide.invalid('studentCard', '请上传学生证照片');
+    if ((!this.data.isEdit || this.data.disabledReapply) && !studentCard.length) throw Guide.invalid('studentCard', '请上传学生证照片');
     // 已绑定过邀请人的账号不能再改；其余情况（注册 / 资料编辑）填了就提交。
     const inviteCode = this.data.inviteBound ? '' : InviteBiz.normalize(this.data.inviteCode);
     if (inviteCode && !INVITE_CODE_RE.test(inviteCode)) throw Guide.invalid('invite', '邀请码为6位大写字母或数字');
@@ -711,6 +713,8 @@ async function bindSubmitTap(e) {
       if (!token || !token.id || !PassportBiz.isProfileReady(token)) throw new Error('资料状态暂未同步，请刷新重试');
       if (token.status !== 1) message = '资料已提交，等待审核';
     }
+    // 停用账号重新提交资料后进入待审核，同样要提示等待审核而不是保存成功。
+    if (this.data.isEdit && token && token.status === 0) message = '资料已提交，等待审核';
     if (token) { PassportBiz.setToken(token); this.setData({ accountStatus: token.status }); }
     // 资料已经保存成功；邀请码的结果单独处理，任何失败都只提示、不回滚资料。
     let inviteFailure = '';

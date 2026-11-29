@@ -53,11 +53,14 @@ test('message reads and summaries enforce identity, project and active-user perm
   await assert.rejects(f.service.markRead('poster', 'foreign', 'news'), /不存在/);
   await assert.rejects(f.service.markRead('poster', 'stopped', 'news'), /不存在/);
   await assert.rejects(f.service.markRead('poster', 'one', 'other'), /类型/);
+  // 停用账号仍要能看消息中心：审核结论与停用原因就在里面。
   f.user('poster', { USER_STATUS: 9 });
-  await assert.rejects(f.service.summary('poster'), /注册审核/);
-  await assert.rejects(f.service.markAllRead('poster'), /注册审核/);
-  await assert.rejects(f.service.markRead('poster', 'one', 'news'), /注册审核/);
-  assert.equal(f.table('news_read').size, 0);
+  assert.equal((await f.service.summary('poster')).unreadCount, 1);
+  await f.service.markAllRead('poster');
+  assert.equal(f.table('news_read').size, 1);
+  await assert.rejects(f.service.markRead('poster', 'foreign', 'news'), /不存在/);
+  // 他人的消息仍然不可读。
+  await assert.rejects(f.service.markRead('poster', 'private'), /不存在/);
   await f.service.markRead('rider', 'private');
   assert.equal(f.table('notification').get('private').read, true);
   assert.equal(f.table('notification').get('private').delivery, 'pending');

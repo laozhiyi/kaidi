@@ -52,7 +52,13 @@ Page(Object.assign({
       const user = await profileMethods.getProfileUser({ hint: false }, true);
       if (!isCurrent()) return;
       if (!PassportBiz.getUserId()) return this._showLogin();
-      if (user && user.USER_STATUS === 9) return wx.switchTab({ url: '/projects/crun/pages/my/index/my_index' });
+      // 停用账号可以重新填写资料并提交审核，不再直接踢回「我的」。
+      if (user && user.USER_STATUS === 9) {
+        profileMethods.applyUser(this, user);
+        this.setData({ isLoad: true, hasSession: !!PassportBiz.getUserId(), accountStatus: 9 });
+        this._updateTitle();
+        return this._openPersonal();
+      }
       profileMethods.applyUser(this, user || { USER_NAME: '', USER_MOBILE: '', USER_PIC: '', USER_FORMS: [] });
       this.setData({ isLoad: true, hasSession: !!PassportBiz.getUserId() });
       if (this.data.phoneLoginEnabled !== true && this.data.hasSession) {

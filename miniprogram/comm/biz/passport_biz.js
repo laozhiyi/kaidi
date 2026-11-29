@@ -87,12 +87,11 @@ class PassportBiz extends BaseBiz {
 
 	// 必须登陆 可以取消(窗口形式) 
 	static async loginMustCancelWin(that, options = {}) {
-		return await PassportBiz.loginCheck(true, 'cancel', '', that, options);
+    return await PassportBiz.loginCheck(true, 'cancel', '', that, options);
 	}
-
 	// 必须登陆 只能强制注册或者回上页(窗口形式)  
-	static async loginMustBackWin(that) {
-		return await PassportBiz.loginCheck(true, 'back', '', that);
+	static async loginMustBackWin(that, options = {}) {
+		return await PassportBiz.loginCheck(true, 'back', '', that, options);
 	}
 
 	// 发单专用：待审核（status 0）且资料完整的账号也可以发布订单
@@ -208,7 +207,9 @@ class PassportBiz extends BaseBiz {
 	}
 
  static _loginDecision(token, mustLogin, method, that, allowPending = false, options = {}) {
-  const allowed = !!(token && token.id && (token.status === 1 || allowPending && token.status === 0) && PassportBiz.isProfileReady(token));
+  // 消息中心对停用账号开放：审核结论与停用原因就写在那里。
+  const allowDisabled = options.allowDisabled === true;
+  const allowed = !!(token && token.id && (token.status === 1 || allowPending && token.status === 0 || allowDisabled && token.status === 9) && PassportBiz.isProfileReady(token));
   if (that && !that._unloaded) that.setData({ isLogin: allowed });
   if (allowed || !mustLogin) return allowed;
   // 工作人员（客服等）不参与学生注册流程：不弹「完善资料」，从后台入口登录即可。

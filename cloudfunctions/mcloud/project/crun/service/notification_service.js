@@ -1,12 +1,12 @@
 'use strict';
 const Base = require('./base_project_service.js');
 const store = require('./operation_store.js');
-const Mail = require('./mail_service.js');
 const Catalog = require('./news_catalog_service.js');
+const UserModel = require('../model/user_model.js');
 
 const PAGE_SIZE = 20;
 const NEWS_FIELDS = { _id: true, NEWS_TITLE: true, NEWS_DESC: true, NEWS_ADD_TIME: true, NEWS_EDIT_TIME: true, NEWS_ORDER: true };
-const MESSAGE_FIELDS = { _id: true, title: true, content: true, createdAt: true, read: true, orderId: true, feedbackId: true, reputation: true, chat: true };
+const MESSAGE_FIELDS = { _id: true, title: true, content: true, createdAt: true, read: true, orderId: true, feedbackId: true, reputation: true, chat: true, review: true };
 const compare = (a, b) => b.createdAt - a.createdAt || (a.key < b.key ? 1 : a.key > b.key ? -1 : 0);
 
 class NotificationService extends Base {
@@ -39,7 +39,7 @@ class NotificationService extends Base {
     return { _id: row._id, key: 'notification:' + row._id, kind: 'notification',
       title: row.title || '系统通知', content: row.content || '', createdAt: Number(row.createdAt) || 0,
       read: row.read === true, orderId: row.orderId || '', feedbackId: row.feedbackId || '', reputation: row.reputation === true,
-      chat: row.chat === true };
+      chat: row.chat === true, review: row.review === true };
   }
 
   async featured() {
@@ -61,8 +61,17 @@ class NotificationService extends Base {
     return entries.map(row=>this._news(row,readIds.has(row._id)));
   }
 
+  // 消息中心对所有已登录账号开放：待审核与停用账号也要能看到审核结论和处理说明，
+  // 否则停用用户无从得知原因，也无法跟进复审。
+  async _reader(userId) {
+    if (!userId) this.AppError('请先登录');
+    const user = await UserModel.getOne({ USER_MINI_OPENID: userId });
+    if (!user) this.AppError('请先登录');
+    return user;
+  }
+
   async summary(userId) {
-    await new Mail()._user(userId);
+    await this._reader(userId);
     const cmd = store.database().command;
     const [news, unread, latest] = await Promise.all([
       this._newsFor(userId), this._query('notification', { userId, read: cmd.neq(true) }).count(),
@@ -86,7 +95,7 @@ class NotificationService extends Base {
   }
 
   async list(userId, { page = 1, unreadOnly = false, cursor } = {}) {
-    await new Mail()._user(userId);
+    await this._reader(userId);
     if (!Number.isInteger(page) || page < 1 || page > 500 || typeof unreadOnly !== 'boolean') this.AppError('消息分页参数无效');
     cursor = this._cursor(cursor);
     const db = store.database(), cmd = db.command;
@@ -118,23 +127,25 @@ class NotificationService extends Base {
   }
 
   async markRead(userId, id, kind = 'notification') {
-    const mail = new Mail(), user = await mail._user(userId);
-    if (!['news', 'notification'].includes(kind)) this.AppError('消息类型无效');
-    return store.transaction(async tx => {
-      await mail._actor(tx, { userId, user });
-      const row = await store.get(tx, kind === 'news' ? 'news' : 'notification', id);
-      if (!row || row._pid !== this.getProjectId() || (kind === 'news' ? row.NEWS_STATUS !== 1 : row.userId !== userId)) this.AppError('消息不存在或已撤下');
-      if (kind === 'news') {
-        const key = store.key(this.getProjectId(), userId, id);
-        if (!await store.get(tx, 'news_read', key)) await store.set(tx, 'news_read', key, { _pid: this.getProjectId(), userId, newsId: id, readAt: Date.now() });
-        await new Catalog().acknowledge(tx,userId,id);
-      } else if (row.read !== true) await store.set(tx, 'notification', id, { ...row, read: true, readAt: Date.now() });
-      return { ok: true };
-    });
+   const user = await this._reader(userId);
+   if (!['news', 'notification'].includes(kind)) this.AppError('消息类型无效');
+   return store.transaction(async tx => {
+     // 已读只更新本人的消息记录，不涉及发单接单权限，因此停用与待审核账号也能标记。
+     const current = await store.get(tx, 'user', user._id);
+     if (!current || current.USER_MINI_OPENID !== userId || current._pid !== this.getProjectId()) this.AppError('用户状态已变更');
+     const row = await store.get(tx, kind === 'news' ? 'news' : 'notification', id);
+     if (!row || row._pid !== this.getProjectId() || (kind === 'news' ? row.NEWS_STATUS !== 1 : row.userId !== userId)) this.AppError('消息不存在或已撤下');
+     if (kind === 'news') {
+       const key = store.key(this.getProjectId(), userId, id);
+       if (!await store.get(tx, 'news_read', key)) await store.set(tx, 'news_read', key, { _pid: this.getProjectId(), userId, newsId: id, readAt: Date.now() });
+       await new Catalog().acknowledge(tx,userId,id);
+     } else if (row.read !== true) await store.set(tx, 'notification', id, { ...row, read: true, readAt: Date.now() });
+     return { ok: true };
+   });
   }
 
   async markAllRead(userId) {
-    await new Mail()._user(userId);
+    await this._reader(userId);
     const cmd = store.database().command, pid = this.getProjectId();
     // Capture explicit IDs before writing: messages arriving during this action remain unread.
     const [news, messages] = await Promise.all([

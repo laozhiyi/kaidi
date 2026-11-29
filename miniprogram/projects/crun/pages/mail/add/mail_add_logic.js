@@ -207,6 +207,10 @@ module.exports = {
     campus: config.campuses.includes(preferredCampus) ? preferredCampus : config.campuses[0],
     campusIndex: Math.max(0, config.campuses.indexOf(preferredCampus)),
     expectLead: this._expectLead(config, this.data.urgent) });
+   if (!this.data.editId && !this._endEdited && !this._defaultDeadlineConfigured) {
+    this.setData({ formEnd: Deadline.rangeText(Deadline.defaultRange(Date.now(), this.data.expectLead)) });
+   }
+   this._defaultDeadlineConfigured = true;
    if (this.data.mailValues) {
     ['address2','poster','tel','tel2'].forEach(mark => { if ((!this._profileEdited || !this._profileEdited[mark]) && this._profileDefaults && !this.data.mailValues[mark] && this._profileDefaults[mark]) this._setFormVal(mark, this._profileDefaults[mark]); });
    }
@@ -863,18 +867,10 @@ module.exports = {
   if (!String(values.poster || '').trim()) throw Guide.invalid('poster', '请填写联系人');
   if (!/^1[3-9]\d{9}$/.test(String(values.tel || '').trim())) throw Guide.invalid('tel', '请填写正确的11位手机号');
   if (!String(this.data.formEnd || '').trim()) throw Guide.invalid('deadline', '请选择期待送达时间');
-  if (this._endEdited || this.data.endAtInput) {
+  if (this._endEdited) {
    const range = Deadline.parseRange(this.data.formEnd);
    const reason = range ? Deadline.validate(range, Date.now(), this.data.expectLead || 0) : '请选择完整的送达时间段';
    if (reason) throw Guide.invalid('deadline', reason);
-   const endAt = String(this.data.endAtInput || '').trim();
-   if (endAt) {
-    const endAtTs = Deadline.parse(endAt);
-    if (!Number.isFinite(endAtTs)) throw Guide.invalid('deadline', '接单截止时间格式为 2026-11-30 13:00');
-    if (endAtTs <= Date.now()) throw Guide.invalid('deadline', '接单截止时间须在未来');
-    if (range && endAtTs > Deadline.at(range.end)) throw Guide.invalid('deadline', '接单截止时间不能晚于最晚送达时间');
-    if (range && endAtTs + (this.data.expectLead || 0) > Deadline.at(range.end)) throw Guide.invalid('deadline', '接单截止与最晚送达时间之间需要留足配送时长');
-   }
   }
  },
  bindFormSubmit: async function () {
@@ -941,8 +937,7 @@ module.exports = {
    for(const item of forms)if(item.type==='image')item.val=await Ops.upload(item.val||[]);
    forms.push({mark:'campus',title:'校区',type:'text',val:this.data.campus});
    if(data.end)forms.push({mark:'formEnd',title:'期待送达时间',type:'date',val:data.end});
-   const endAt = String(this.data.endAtInput || '').trim();
-   if(endAt)forms.push({mark:'endAt',title:'接单截止时间',type:'date',val:endAt});
+   // 接单截止由服务端按最晚送达前 10 分钟生成。
    const params={forms,cateId:data.cateId,price:String(this.data.totalFee)};if(this.data.editId)params.id=this.data.editId;
    const result=await Ops.command(this.data.editId?'mail/edit':'mail/insert',params);
    this.setData({mailId:result._id||result.id});wx.hideLoading();PublicBiz.removeCacheList('mail-list');

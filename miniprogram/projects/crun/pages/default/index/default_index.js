@@ -44,7 +44,8 @@ Page({
     if (this._openingMessages) return;
     this._openingMessages = true;
     try {
-      if (await Passport.loginMustCancelWin(this) && this._visible) wx.navigateTo({ url: '/projects/crun/pages/operations/operations' });
+      // 停用账号也要能进消息中心：审核结论与停用原因写在那里。
+      if (await Passport.loginMustCancelWin(this, { allowDisabled: true }) && this._visible) wx.navigateTo({ url: '/projects/crun/pages/operations/operations' });
     } finally { this._openingMessages = false; }
   },
   async _loadList() {

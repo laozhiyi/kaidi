@@ -161,8 +161,9 @@ test('WeChat phone login creates one incomplete account and only completed regis
   assert.equal(f.row().USER_MOBILE_VERIFIED, true);
   await assert.rejects(tenant.run(A, () => new (f.service('mail_service'))()._user('new-user')));
   const result = await tenant.run(A, () => f.passport().register('new-user', profile()));
-  assert.equal(result.token.status, 1); assert.equal(result.token.profileComplete, true);
-  assert.equal((await tenant.run(A, () => new (f.service('mail_service'))()._user('new-user'))).USER_MOBILE, mobile);
+  // 注册资料一律进入待审核：可以发单，要接单得等人工审核通过。
+  assert.equal(result.token.status, 0); assert.equal(result.token.profileComplete, true);
+  assert.equal((await tenant.run(A, () => new (f.service('mail_service'))()._user('new-user', { allowPending: true }))).USER_MOBILE, mobile);
   const repeated = await tenant.run(A, () => f.passport().wechatLogin('new-user', { code: 'new-code' }));
   assert.equal(repeated.token.profileComplete, true);
   assert.equal(f.row().USER_NAME, '新同学');
@@ -239,7 +240,7 @@ test('profile completion after WeChat login leaves the phone unverified and perm
     ...profile(), userId: 'forged-user', USER_MINI_OPENID: 'forged-user', mobileVerified: true, USER_MOBILE_VERIFIED: true
   }));
   assert.equal(result.token.id, 'new-user');
-  assert.equal(result.token.status, 1);
+  assert.equal(result.token.status, 0);
   assert.equal(result.token.phoneVerified, false);
   assert.equal(result.token.allowManualRegistration, true);
   assert.equal(result.token.profileComplete, true);
@@ -264,7 +265,8 @@ test('existing unverified profiles can be completed and edited without native au
   const f = await setup({ allowManualRegistration: true });
   await f.putUser({ ...readyUser(), USER_MOBILE_VERIFIED: false, USER_PROFILE_COMPLETE: false, USER_STATUS: 0 });
   const result = await tenant.run(A, () => f.passport().register('new-user', profile()));
-  assert.equal(result.token.status, 1);
+  // 注册一律进入待审核，等人工审核通过。
+  assert.equal(result.token.status, 0);
   const edited = await tenant.run(A, () => f.passport().editBase('new-user', { ...profile(), name: '手填昵称', mobile: '13987654321' }));
   assert.equal(edited.token.phoneVerified, false);
   assert.equal(f.row().USER_NAME, '手填昵称');
@@ -287,7 +289,9 @@ test('profile completion after WeChat login obeys school review and disabled or 
   assert.equal((await tenant.run(A, () => f.passport().editBase('new-user', profile()))).token.status, 0);
   await f.putUser({ ...readyUser(), USER_MOBILE_VERIFIED: false, USER_STATUS: 9 });
   await assert.rejects(tenant.run(A, () => f.passport().register('new-user', profile())), /停用|禁用/);
-  await assert.rejects(tenant.run(A, () => f.passport().editBase('new-user', profile())), /停用|禁用/);
+  // 停用账号可以重新提交资料，提交后回到待审核，等管理员复核。
+  const resubmitted = await tenant.run(A, () => f.passport().editBase('new-user', profile()));
+  assert.equal(resubmitted.token.status, 0);
 });
 
 test('profile completion retains required fields and rejects users who have not logged in', async () => {
@@ -344,16 +348,19 @@ test('restoring strict mode blocks manual accounts in login eligibility and in-f
   await tenant.run(A, () => f.passport().wechatIdentityLogin('new-user'));
   await tenant.run(A, () => f.passport().register('new-user', profile()));
   await tenant.run(A, async () => {
-    const mail = new (f.service('mail_service'))(), user = await mail._user('new-user');
+    // 注册后处于待审核，按待审核规则取用户用于后续校验。
+    const mail = new (f.service('mail_service'))(), user = await mail._user('new-user', { allowPending: true });
     f.load('config/config.js').ALLOW_MANUAL_REGISTRATION = false;
     assert.equal((await f.passport().login('new-user')).token.allowManualRegistration, false);
     assert.equal((await f.passport().getMyDetail('new-user')).allowManualRegistration, false);
-    await assert.rejects(mail._user('new-user'), /微信|资料/);
-    await assert.rejects(f.store.transaction(tx => mail._actor(tx, { user, userId: 'new-user' })), /微信|资料/);
+    // 待审核账号在严格模式下先被状态或资料检查拦下，两种都算拦住。
+    await assert.rejects(mail._user('new-user'), /微信|资料|审核/);
+    await assert.rejects(f.store.transaction(tx => mail._actor(tx, { user, userId: 'new-user', allowPending: true })), /微信|资料|审核/);
     await assert.rejects(f.passport().register('another-user', { ...profile(), allowManualRegistration: true }), /微信|授权/);
     await assert.rejects(f.passport().editBase('new-user', profile()), /微信|授权/);
     await f.passport().wechatLogin('new-user', { code: 'now-authorized' });
-    assert.equal((await mail._user('new-user')).USER_MOBILE_VERIFIED, true);
+    // 授权手机号后手机号已验证；账号仍待审核，按待审核规则读取。
+    assert.equal((await mail._user('new-user', { allowPending: true })).USER_MOBILE_VERIFIED, true);
   });
 });
 
@@ -388,10 +395,11 @@ test('identity login creates an account without calling phone services or granti
   assert.equal(f.phoneCalls.length, 0);
   await assert.rejects(tenant.run(A, () => new (f.service('mail_service'))()._user('new-user')));
   const completed = await tenant.run(A, () => f.passport().register('new-user', profile()));
-  assert.equal(completed.token.status, 1);
+  // 注册一律进入待审核，等人工审核通过。
+  assert.equal(completed.token.status, 0);
   assert.equal(completed.token.profileComplete, true);
   assert.equal(completed.token.phoneVerified, false);
-  assert.equal((await tenant.run(A, () => new (f.service('mail_service'))()._user('new-user'))).USER_MOBILE, mobile);
+  assert.equal((await tenant.run(A, () => new (f.service('mail_service'))()._user('new-user', { allowPending: true }))).USER_MOBILE, mobile);
   assert.equal(f.phoneCalls.length, 0);
 });
 
@@ -552,14 +560,17 @@ test('both profile save routes enforce first registration and protect archived s
     f.cloud.uploadFile = async ({ cloudPath }) => ({ fileID: 'cloud://' + cloudConfig.CLOUD_ID + '/' + cloudPath });
     const saved = await call('register', input);
     assert.equal(saved.token.profileComplete, true);
-    assert.equal(saved.token.status, 1);
+    // 注册资料一律进入待审核，需人工审核通过。
+    assert.equal(saved.token.status, 0);
     const archived = f.row().USER_FORMS.find(item => item.mark === 'studentCard').val[0];
     assert.match(archived, /\/private-evidence\/new-user\//);
     assert.equal((await call('register', input)).token.profileComplete, true);
-    await assert.rejects(call('editBase', incomplete), /审核/);
+    // 待审核账号补齐学号与学生证后可以保存，仍停在待审核。
+    await assert.rejects(call('editBase', incomplete), /学号/);
     card.val = [archived];
     await assert.rejects(call('editBase', { ...input, mobile: '13812345678' }), /手机号已变化/);
-    assert.equal((await call('editBase', { ...input, name: '新昵称' })).token.status, 1);
+    // 编辑待审核账号不会把它变成已注册，仍停在待审核。
+    assert.equal((await call('editBase', { ...input, name: '新昵称' })).token.status, 0);
   } finally {
     Object.assign(cloudConfig, { CLIENT_CHECK_CONTENT, ADMIN_CHECK_CONTENT });
   }

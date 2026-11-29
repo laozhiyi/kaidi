@@ -53,11 +53,14 @@ function checkAvatar(userId, pic, previous) {
 class PassportService extends BaseProjectService {
 
 
- async _saveProfile(userId, input, registering) {
+ async _saveProfile(userId, input, registering, allowDisabled = false) {
   if (!userId) this.AppError('请重新登录');
   const previous = await UserModel.getOne({ USER_MINI_OPENID: userId });
   if (!previous) this.AppError('请先点击微信登录，再完善个人资料');
-  if (previous && previous.USER_STATUS === 9) this.AppError('账号已停用，请联系客服');
+  // 停用用户可以重新填写资料提交，提交后回到待审核，由管理员复核后恢复使用。
+  // 首次注册接口不接受停用账号：只有资料编辑（edit_base）能走复审通道。
+  const wasDisabled = previous.USER_STATUS === 9;
+  if (wasDisabled && !allowDisabled) this.AppError('账号已停用，请联系客服');
   try { Agreements.userConsent(previous.USER_AGREEMENTS, input.agreements, Date.now()); }
   catch (error) { this.AppError(error.message); }
   const strictPhone = profileRules.requiresProfilePhoneVerification();
@@ -105,10 +108,10 @@ class PassportService extends BaseProjectService {
   await store.transaction(async tx => {
    const scope = store.scope(), school = scope ? await store.get(tx, 'school', scope.schoolId) : null;
    if (scope && !school) this.AppError('学校配置不存在');
-   const registrationReview = school ? school.registrationReview === true : cfg.registrationReview;
    const current = await store.get(tx, 'user', id);
-   if (current && current.USER_STATUS === 9) this.AppError('账号已停用，请联系客服');
    if (!current) this.AppError('账号状态已变化，请重新微信登录');
+   // 停用账号允许重新提交资料，改由本次提交进入待审核；其他停用状态不允许直接改资料。
+   if (current.USER_STATUS === 9 && !wasDisabled) this.AppError('账号已停用，请联系客服');
    const oldSex = profileRules.formValue(current.USER_FORMS, 'sex');
    if (current.USER_STATUS === 1 && ['男', '女'].includes(oldSex) && profileRules.formValue(forms, 'sex') !== oldSex) this.AppError('性别审核通过后不能自行修改，如需更正请联系客服');
    if (!profileRules.allowsManualRegistration() && current.USER_MOBILE_VERIFIED !== true) this.AppError('请先授权验证微信手机号');
@@ -134,10 +137,11 @@ class PassportService extends BaseProjectService {
     data.USER_AGREEMENT_HISTORY = [...(data.USER_AGREEMENT_HISTORY || []), accepted];
    }
    data.USER_AGREEMENTS = accepted;
-   // Only first completion chooses the school's review policy. Editing an
-   // existing pending/rejected account must not approve it implicitly.
-   if (data.USER_STATUS === 8 || updatingProof && !completing && data.USER_STATUS === 1) data.USER_STATUS = 0;
-   else if (completing) data.USER_STATUS = registrationReview ? 0 : 1;
+   // 停用用户重新提交资料后回到待审核，等管理员复核。
+   // 首次完成资料同样一律进入待审核，注册资料必须经人工审核才能使用。
+   if (wasDisabled) data.USER_STATUS = 0;
+   else if (data.USER_STATUS === 8 || updatingProof && !completing && data.USER_STATUS === 1) data.USER_STATUS = 0;
+   else if (completing) data.USER_STATUS = 0;
    Object.assign(data, { USER_NAME: name, USER_MOBILE: mobile, USER_MOBILE_VERIFIED: data.USER_MOBILE_VERIFIED === true && data.USER_MOBILE === mobile,
     USER_PIC: pic, USER_FORMS: forms, USER_OBJ: dataUtil.dbForms2Obj(forms), USER_PROFILE_COMPLETE: true, USER_EDIT_TIME: now });
    await store.set(tx, 'identity_unique', phoneKey, { _pid: this.getProjectId(), userId, verified: data.USER_MOBILE_VERIFIED, updatedAt: now });
@@ -304,7 +308,7 @@ class PassportService extends BaseProjectService {
   return user ? { ...user, USER_MOBILE_VERIFIED: user.USER_MOBILE_VERIFIED === true, USER_PROFILE_COMPLETE: profileRules.isComplete(user), allowManualRegistration: profileRules.allowsManualRegistration(), phoneLoginEnabled: profileRules.isPhoneLoginEnabled(), profilePhoneRequired: profileRules.requiresProfilePhoneVerification(), studentProofLocked: profileRules.requiresProfilePhoneVerification() && studentProofLocked(user) } : null;
 	}
 
- async editBase(userId,input){await this._saveProfile(userId,input,false);return {ok:true,...await this.login(userId)};}
+ async editBase(userId,input){await this._saveProfile(userId,input,false,true);return {ok:true,...await this.login(userId)};}
 
 	/**
 	 * 激活客服邀请码：工作人员直接获得后台权限，不写学生注册资料。

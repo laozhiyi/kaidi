@@ -145,7 +145,7 @@ for (const service of ['send', 'buy']) {
    assert.equal(edit.page.data.serviceType, service);
    assert.equal(edit.page.data.packageItems[0].pickupPoint, stored.MAIL_OBJ.address1);
    if (service === 'buy') assert.equal(edit.page.data.mailValues.goodsBudget, '18.5');
-   edit.page.setData({ formEnd: Deadline.rangeText(Deadline.defaultRange()) });
+   edit.page.setData({ formEnd: Deadline.rangeText(Deadline.defaultRange(Date.now(), edit.page.data.expectLead)) });
    edit.page.bindPackageItemInput(event({ index: 0, mark: 'price' }, '5.00'));
    await edit.page.bindFormSubmit(); assert.deepEqual(edit.errors, []);
    assert.equal(f.table('mail').get(id).MAIL_TOTAL_FEE, 500);

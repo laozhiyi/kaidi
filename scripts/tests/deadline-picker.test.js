@@ -14,7 +14,8 @@ test('expectation ranges stay inside the server seven-day window and keep the de
   const lead = 120 * MINUTE;
   const initial = Deadline.normalize('', now, lead);
   assert.equal(Deadline.validate(initial, now, lead), '');
-  assert.ok(Deadline.at(initial.start) >= now + lead);
+  assert.equal(Deadline.at(initial.start), now + 10 * MINUTE);
+  assert.ok(Deadline.at(initial.end) > now + lead);
   assert.ok(Deadline.at(initial.end) <= now + Deadline.MAX_DAYS * Deadline.DAY);
   for (const minutes of [30, 60, 180]) {
     const preset = Deadline.preset(minutes, now, lead);
@@ -22,6 +23,20 @@ test('expectation ranges stay inside the server seven-day window and keep the de
     assert.ok(Deadline.at(preset.start) >= now + lead);
     const text = Deadline.rangeText(preset);
     assert.deepEqual(Deadline.parseRange(text), preset);
+  }
+});
+
+test('default delivery starts ten minutes later, rounds up across midnight and leaves a valid acceptance window', () => {
+  for (const time of ['2026-09-14T10:00:00+08:00', '2026-09-14T23:55:31+08:00']) {
+    const now = Date.parse(time);
+    for (const lead of [0, 20 * MINUTE, 120 * MINUTE]) {
+      const range = Deadline.defaultRange(now, lead);
+      const start = Deadline.at(range.start), end = Deadline.at(range.end);
+      assert.equal(start, Math.ceil((now + 10 * MINUTE) / MINUTE) * MINUTE);
+      assert.ok(end - start >= 30 * MINUTE);
+      assert.ok(end - lead >= now + 10 * MINUTE);
+      assert.equal(Deadline.validate(range, now, lead), '');
+    }
   }
 });
 

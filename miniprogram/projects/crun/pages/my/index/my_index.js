@@ -99,11 +99,11 @@ Page(Object.assign({
       if (!this._unloaded && this._visible) this.setData({ serviceBadge: unread > 99 ? '99+' : unread ? String(unread) : '' });
     } catch (_) { }
   },
-  async _openUserPage(url) {
+  async _openUserPage(url, options = {}) {
     if (this._openingPage) return;
     this._openingPage = true;
     try {
-      if (!await PassportBiz.loginMustCancelWin(this) || this._unloaded) return;
+      if (!await PassportBiz.loginMustCancelWin(this, options) || this._unloaded) return;
       wx.navigateTo({ url, fail: () => pageHelper.showNoneToast('页面打开失败，请重试') });
     } catch (error) {
       pageHelper.showNoneToast('暂时无法打开，请稍后重试');
@@ -114,7 +114,8 @@ Page(Object.assign({
   bindMyReviewTap() { return this._openUserPage('/projects/crun/pages/my/review/my_review'); },
   bindMyFavTap() { return this._openUserPage('/projects/crun/pages/my/fav/my_fav'); },
   bindMyReputationTap() { return this._openUserPage('/projects/crun/pages/my/reputation/my_reputation'); },
-  bindMessagesTap() { return this._openUserPage('/projects/crun/pages/operations/operations'); },
+  // 停用账号也要能进消息中心：审核结论与停用原因写在那里。
+  bindMessagesTap() { return this._openUserPage('/projects/crun/pages/operations/operations', { allowDisabled: true }); },
   bindFeedbackTap() { return this._openUserPage('/projects/crun/pages/feedback/index/feedback_index'); },
   bindProfileContactTap() { return this._openUserPage('/projects/crun/pages/my/contact/contact'); },
   bindProfileAddressTap() { return this._openUserPage('/projects/crun/pages/my/address/address'); },
