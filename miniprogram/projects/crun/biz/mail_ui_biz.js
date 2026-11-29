@@ -278,7 +278,7 @@ function detail(mail, now = Date.now()) {
   role: mail.mypost ? '我的发布' : mail.myaccept ? '我的接单' : '订单详情',
   step: orderProgress.step, showProgress: orderProgress.visible, steps: orderProgress.steps, deliveryAddress: Address.formatOrderAddress(mail),
   phone: phone || '', phoneDisplay: maskPhone(phone), contactName: contactName || (mail.mypost ? (status === 0 && !expired ? '等待骑手接单' : '暂无骑手信息') : '发布者'), contactRole: mail.mypost ? '接单骑手' : '订单发布者',
-  createdAt: time(mail.MAIL_ADD_TIME), endAt: time(mail.MAIL_END_TIME) || time(mail.end2), expectAt: expectSpan(mail), dueAt: time(mail.MAIL_DUE_TIME), deliveredAt: time(mail.MAIL_DELIVERED_TIME),
+  createdAt: time(mail.MAIL_ADD_TIME), endAt: time(mail.MAIL_END_TIME) || time(mail.end2), expectAt: expectSpan(mail), deliveredAt: time(mail.MAIL_DELIVERED_TIME),
   requirementText: requirementText(mail), commission: commission(mail), mediaPurge: mediaPurgeNotice(mail), priceAdjust: priceAdjust(mail), modifyRequest: modifyRequest(mail), tipText: serviceType === 'take' && Number(obj.tip) > 0 ? '含上楼费 ¥' + Number(obj.tip) : '',
   autoConfirmAt: time(mail.MAIL_AUTO_CONFIRM_AT), autoConfirmed: mail.MAIL_AUTO_CONFIRMED === true,
   overdueDelivery: mail.MAIL_OVERDUE_DELIVERY && mail.MAIL_OVERDUE_DELIVERY.reason ? { overdueMinutes: Number(mail.MAIL_OVERDUE_DELIVERY.overdueMinutes) || 0, reason: mail.MAIL_OVERDUE_DELIVERY.reason } : null,
