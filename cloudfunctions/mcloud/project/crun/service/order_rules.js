@@ -109,21 +109,25 @@ function validateForms(forms, config, now) {
    deliveryMinutes:obj.urgent ? config.urgentMinutes : config.deliveryMinutes,quotedAt:now} };
 }
 function requireOpen(config, now = Date.now()) {
- if (!config.enabled) fail('服务暂停中，请联系校区客服');
+ if (!config.enabled) fail('服务暂停中，可通过「意见反馈」提交问题');
  if (config.enforceBusinessHours !== true) return;
  const hour = new Date(now + 8 * 3600000).getUTCHours();
  if (!Number.isInteger(config.openHour) || !Number.isInteger(config.closeHour) || config.openHour < 0 || config.closeHour > 24
   || config.openHour >= config.closeHour || !Number.isFinite(hour) || hour < config.openHour || hour >= config.closeHour) fail('当前不在营业时间，请稍后再试');
 }
 const POSTER_CONTACT_KEYS = ['poster','posterPic','tel','tel2'];
-function project(mail, userId, admin = false) {
+function project(mail, userId, admin = false, locations) {
  mail = deliveryAddress.complete(mail);
  const mypost = !!userId && mail.MAIL_USER_ID === userId;
  const myaccept = !!userId && mail.MAIL_ACCEPT_USER_ID === userId;
  const privateAccess = admin || mypost || myaccept;
  const keys = ['_id','MAIL_ID','MAIL_STATUS','MAIL_END_TIME','MAIL_EXPECT_TIME','MAIL_EXPECT_START','MAIL_ADD_TIME','MAIL_ACCEPT_TIME','MAIL_PICKUP_TIME','MAIL_OVER_TIME','MAIL_END_AT','MAIL_MEDIA_PURGED_AT','MAIL_TOTAL_FEE','MAIL_PAYMENT_MODE','MAIL_PAY_STATUS','MAIL_CATE_ID','MAIL_CATE_NAME','MAIL_DUE_TIME','MAIL_DELIVERED_TIME','MAIL_AUTO_CONFIRM_AT','MAIL_AUTO_CONFIRMED','MAIL_VERSION','MAIL_SCHEMA_VERSION','schoolId','campusId'];
- if (privateAccess) keys.push('MAIL_BASE_FEE','MAIL_SUPPLEMENT_PAYMENTS','MAIL_PRICE_ADJUST','MAIL_MODIFY_REQUEST','MAIL_OVERDUE_DELIVERY','MAIL_OVERDUE_PENALTY','MAIL_RULE_SNAPSHOT','MAIL_FORMS','MAIL_EXCEPTION','MAIL_DELIVERY_PROOF','MAIL_PICKUP_PROOF','MAIL_PAY_STATUS','MAIL_REFUND_STATUS','MAIL_CAN_REVIEW','MAIL_REVIEWED','MAIL_REVIEW_AUTO','MAIL_EARNINGS_STATUS');
+ if (privateAccess) keys.push('MAIL_PICKUP_INFO_UPDATED_AT','MAIL_BASE_FEE','MAIL_SUPPLEMENT_PAYMENTS','MAIL_PRICE_ADJUST','MAIL_MODIFY_REQUEST','MAIL_OVERDUE_DELIVERY','MAIL_OVERDUE_PENALTY','MAIL_RULE_SNAPSHOT','MAIL_FORMS','MAIL_EXCEPTION','MAIL_DELIVERY_PROOF','MAIL_PICKUP_PROOF','MAIL_PAY_STATUS','MAIL_REFUND_STATUS','MAIL_CAN_REVIEW','MAIL_REVIEWED','MAIL_REVIEW_AUTO','MAIL_EARNINGS_STATUS');
  if (admin || mypost) keys.push('MAIL_HISTORY');
+ if (privateAccess) keys.push('MAIL_LOCATION_REQUEST_AT');
+ if (privateAccess) keys.push('MAIL_GOODS_PURCHASE');
+ if (privateAccess) keys.push('MAIL_PRIMARY_REFUND_STATUS');
+ if (myaccept) keys.push('MAIL_REMIND_AT');
  const out = {}; keys.forEach(k => { if (mail[k] !== undefined) out[k] = mail[k]; });
  // Preserve safe milestone times before private history is removed. Projection
  // must not backfill the stored object or expose event notes to other readers.
@@ -166,11 +170,25 @@ function project(mail, userId, admin = false) {
   out.MAIL_MILESTONES[field] = !!at || events.length > 0;
  }
  const obj = mail.MAIL_OBJ || {};
+ if (privateAccess && obj.serviceType === 'buy') out.MAIL_GOODS_PAID = !!(mail.MAIL_GOODS_PURCHASE?.receivedAt > 0);
  const plugin = Object.prototype.hasOwnProperty.call(SERVICES,obj.serviceType || 'take') ? plugins.get(obj.serviceType || 'take') : null;
- const publicFields = ['title','serviceType','small','medium','large','num','price','referencePrice','urgent','riderGender','upstairs','tip','campus','address1','address2','addressPhase',...(plugin ? plugin.publicFields : [])];
+ const publicFields = ['title','serviceType','small','medium','large','num','price','referencePrice','urgent','riderGender','upstairs','tip','campus',...(plugin ? plugin.publicFields : [])];
  out.MAIL_OBJ = privateAccess ? { ...obj } : Object.fromEntries(publicFields.filter(k => obj[k] !== undefined).map(k => [k,obj[k]]));
+ if (!privateAccess) {
+  const phases = deliveryAddress.phasesOf(locations);
+  const from = String(obj.address1 || '');
+  const stationNames = (locations && Array.isArray(locations.pickupStations) ? locations.pickupStations : tenantDefaults.locations.pickupStations)
+   .map(station => station && station.name).filter(Boolean).sort((a, b) => b.length - a.length);
+  const pickupPoints = (obj.serviceType || 'take') === 'take' ? from.split('；') : [from];
+  out.MAIL_OBJ.address1 = [...new Set(pickupPoints.map(point =>
+   stationNames.find(name => point.startsWith(name)) || deliveryAddress.publicArea(point, obj.campus, phases)
+  ))].join('；');
+  out.MAIL_OBJ.address2 = deliveryAddress.publicArea(obj.address2, obj.campus, phases);
+  const phase = deliveryAddress.phaseOf(out.MAIL_OBJ.address2, '', phases);
+  if (phase) out.MAIL_OBJ.addressPhase = phase;
+ }
  // 订单完成后骑手不再看到发布者的称呼、头像和电话（MAIL_OBJ 与表单快照 MAIL_FORMS 都要去掉）；发布者那边由 viewMail 不再附带骑手资料。
- if (!admin && myaccept && Number(mail.MAIL_STATUS) === 9) {
+ if (!admin && myaccept && [9,99].includes(Number(mail.MAIL_STATUS))) {
   for (const key of POSTER_CONTACT_KEYS) delete out.MAIL_OBJ[key];
   if (Array.isArray(out.MAIL_FORMS)) out.MAIL_FORMS = out.MAIL_FORMS.filter(item => !(item && POSTER_CONTACT_KEYS.includes(item.mark)));
  }
@@ -180,7 +198,7 @@ function project(mail, userId, admin = false) {
  const exception = mail.MAIL_EXCEPTION && typeof mail.MAIL_EXCEPTION === 'object' ? mail.MAIL_EXCEPTION : null;
  const exceptionEvent = history.filter(item => item.action === 'exception').slice(-1)[0];
  const exceptionRole = exception && (exception.applicantRole || exceptionEvent && exceptionEvent.actor) || '';
- out.MAIL_EXCEPTION_CAN_RESOLVE = !admin && !!userId && Number(mail.MAIL_STATUS) === 3 && !!exception && exception.reason !== '管理员介入'
+ out.MAIL_EXCEPTION_CAN_RESOLVE = !admin && !!userId && Number(mail.MAIL_STATUS) === 3 && !!exception && !exception.requiresReview && !exception.feedbackId && exception.reason !== '管理员介入'
   && (exception.applicantUserId ? exception.applicantUserId === userId : exceptionRole === 'poster' ? mypost : exceptionRole === 'rider' ? myaccept : false);
  if (privateAccess && out.MAIL_EXCEPTION && typeof out.MAIL_EXCEPTION === 'object') {
   const { applicantUserId, resolvedBy, ...safeException } = out.MAIL_EXCEPTION;
@@ -189,7 +207,9 @@ function project(mail, userId, admin = false) {
  if (privateAccess && out.MAIL_MODIFY_REQUEST && typeof out.MAIL_MODIFY_REQUEST === 'object') {
   const req = out.MAIL_MODIFY_REQUEST;
   out.MAIL_MODIFY_REQUEST = {
-   status: req.status || '', summary: req.summary || '',
+   status: req.status || '', summary: req.summary || '', id: req.id || String(req.at || ''),
+   timeChanged: !!req.timeChanged, oldExpectStart: req.oldExpectStart || 0, oldExpectTime: req.oldExpectTime || 0,
+   newExpectStart: req.newExpectStart || 0, newExpectTime: req.newExpectTime || 0,
    oldPickup: req.oldPickup || '', newPickup: req.newPickup || '',
    oldAddress2: req.oldAddress2 || '', newAddress2: req.newAddress2 || '',
    at: req.at || 0, respondedAt: req.respondedAt || 0
@@ -198,7 +218,7 @@ function project(mail, userId, admin = false) {
  if (privateAccess && Array.isArray(out.MAIL_SUPPLEMENT_PAYMENTS)) {
   out.MAIL_SUPPLEMENT_PAYMENTS = out.MAIL_SUPPLEMENT_PAYMENTS.filter(item => item && typeof item === 'object').map(item => ({
    payNo: item.payNo || '', amount: Number(item.amount) || 0, status: item.status || '', count: Number(item.count) || 0,
-   createdAt: Number(item.createdAt) || 0, paidAt: Number(item.paidAt) || 0
+   createdAt: Number(item.createdAt) || 0, paidAt: Number(item.paidAt) || 0, refundOnly: item.refundOnly === true
   }));
  }
  const progressMap = { 0: 0, 1: 1, 4: 2, 2: 3, 9: 4 };
@@ -207,6 +227,10 @@ function project(mail, userId, admin = false) {
  // own timestamps/events and must not be inferred from an admin-closed order.
  out.progressLabels = ['已发布', '已接单', obj.serviceType === 'buy' ? '已购齐' : '已取件', '已送达', '已完成'];
  return out;
+}
+const SUPPLEMENT_WINDOW_MS = 30 * 60000;
+function supplementDeadline(adjust) {
+ return Number(adjust && adjust.respondedAt) > 0 ? Number(adjust.respondedAt) + SUPPLEMENT_WINDOW_MS : 0;
 }
 function stationOf(pickupPoint, pickupStations) {
  const stations = Array.isArray(pickupStations) && pickupStations.length ? pickupStations : tenantDefaults.locations.pickupStations;
@@ -236,4 +260,18 @@ function pickupChangedAcrossStation(oldPoints, newPoints, pickupStations) {
  const all = [...a, ...b].map(p => stationOf(p, pickupStations));
  return all.some(s => !s) || new Set(all).size > 1;
 }
-module.exports = { ACTIVE, LABELS, SERVICES, MAX_IMAGES, MAX_VIDEOS, text, images, videos, wallTime, validateForms, requireOpen, project, fail, stationOf, pickupChangedAcrossStation };
+function canCompleteException(mail) {
+ const proof = mail.MAIL_DELIVERY_PROOF;
+ return !!(!goodsPaymentPending(mail) && mail.MAIL_ACCEPT_USER_ID && mail.MAIL_ACCEPT_USER_ID !== mail.MAIL_USER_ID && mail.MAIL_DELIVERED_TIME > 0
+  && proof && (proof.mode === 'face' || proof.video || Array.isArray(proof.images) && proof.images.length));
+}
+function goodsPaymentPending(mail) {
+ return mail.MAIL_OBJ?.serviceType === 'buy' && !(mail.MAIL_GOODS_PURCHASE?.receivedAt > 0);
+}
+function goodsPurchase(value, images, now) {
+ const amount = Math.round(Number(value) * 100);
+ if (typeof value !== 'string' || !/^\d{1,5}(?:\.\d{1,2})?$/.test(value) || amount < 1 || amount > 1000000) fail('请填写实际商品款，金额须为0.01至10000元');
+ if (!images.length) fail('请上传商品小票照片');
+ return {amount,images,recordedAt:now,receivedAt:0};
+}
+module.exports = { SUPPLEMENT_WINDOW_MS, supplementDeadline, ACTIVE, LABELS, SERVICES, MAX_IMAGES, MAX_VIDEOS, text, images, videos, wallTime, validateForms, requireOpen, project, fail, stationOf, pickupChangedAcrossStation, canCompleteException, goodsPaymentPending, goodsPurchase };

@@ -144,10 +144,13 @@ test('transfer callback with an invalid state is rejected before any lookup', as
   assert.equal(h.calls.length, 0);
 });
 
-test('a waiting transfer is not queried before the 24 hour window closes', async () => {
-  const h = harness({ record: waitingRecord({ attemptedAt: Date.now() - 3600000 }), pointer, order, response: null });
+test('a waiting transfer is queried before expiry and a missed callback can settle it', async () => {
+  const h = harness({ record: waitingRecord({ attemptedAt: Date.now() - 3600000 }), pointer, order,
+    response: () => ({out_bill_no:billNo,state:'SUCCESS'}) });
   await loadEarnings(h).reconcile(transferId);
-  assert.equal(h.calls.length, 0);
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.calls[0][0], 'GET');
+  assert.equal(h.rows.mail.order.MAIL_EARNINGS_STATUS, 'paid');
 });
 
 test('an expired unconfirmed transfer is queried, cancelled and the order marked failed', async () => {

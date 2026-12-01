@@ -1,3 +1,4 @@
+const Dialog = require('../../../../helper/dialog_helper.js');
 const cloudHelper = require('../../../../helper/cloud_helper.js');
 const Group = require('../../public/feedback_group.js');
 const FeedbackImage = require('../../biz/feedback_image_biz.js');
@@ -42,7 +43,7 @@ Component({
     await new Promise((resolve,reject)=>wx.saveImageToPhotosAlbum({filePath:path,success:resolve,fail:reject}));
     if(!this._detached)wx.showToast({title:'已保存到相册',icon:'success'});
    } catch(error) {
-    if(!this._detached && !/cancel/i.test(error && error.errMsg || ''))wx.showModal({title:'二维码未保存',content:/auth|authorize|deny|denied/i.test(error && error.errMsg || '') ? '请在微信或手机设置中允许保存到相册，也可点击二维码查看大图后尝试长按识别。' : '图片暂时无法保存，请稍后重试，或直接在小程序提交反馈。',showCancel:false});
+    if(!this._detached && !/cancel/i.test(error && error.errMsg || ''))Dialog.showModal({title:'二维码未保存',content:/auth|authorize|deny|denied/i.test(error && error.errMsg || '') ? '请在微信或手机设置中允许保存到相册，也可点击二维码查看大图后尝试长按识别。' : '图片暂时无法保存，请稍后重试，或直接在小程序提交反馈。',showCancel:false});
    } finally {if(!this._detached)this.setData({saving:false});}
   }
  }

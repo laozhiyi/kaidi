@@ -123,6 +123,10 @@ test('every ending entry records MAIL_END_AT', async () => {
  for (const [resolution, status] of [['complete', 9], ['cancel', 99]]) {
   const f = fixture(), id = await f.publish();
   await f.service.acceptMail('rider', id, { requestId: f.req('a') });
+  if (resolution === 'complete') {
+   await f.service.pickupMail('rider', id, { requestId: f.req('pickup'), images:[file('admin-pickup')] });
+   await f.service.deliverMail('rider', id, { requestId: f.req('delivery'), note:'已送达', images:[file('admin-delivery')] });
+  }
   await f.service.exceptionMail('rider', id, { requestId: f.req('e'), reason: '其他', note: '异常' });
   const row = await ended(f, id, orderId => f.service.resolveMail('admin', orderId, { requestId: f.req('r'), resolution, note: '处理' }));
   assert.equal(row.MAIL_STATUS, status);
@@ -130,6 +134,8 @@ test('every ending entry records MAIL_END_AT', async () => {
  // 管理员删除
  {
   const f = fixture(), id = await f.publish();
+  await assert.rejects(f.service.deleteOrder('admin', id, { requestId: f.req('still-open') }), /完结或取消/);
+  await f.service.cancelMail('poster', id, { requestId: f.req('cancel') });
   await f.service.deleteOrder('admin', id, { requestId: f.req('del') });
   assert.ok(f.table('mail').get(id).MAIL_END_AT > 0);
  }
@@ -356,7 +362,8 @@ test('orders maintenance purges at most once an hour while media_purge has no in
 
 test('orders deleted by admins purge ten days after deletion', async () => {
  const f = fixture(), id = await f.publish();
- await f.service.deleteOrder('admin', id, { requestId: f.req('del') });
+ // Historical order hidden before active-order deletion was blocked.
+ Object.assign(f.table('mail').get(id), { MAIL_ADMIN_DELETED: true, MAIL_ADMIN_DELETED_AT: Date.now(), MAIL_END_AT: Date.now() });
  const row = f.table('mail').get(id);
  assert.equal(row.MAIL_ADMIN_DELETED, true);
  assert.equal(row.MAIL_STATUS, 0, '删除不改状态');

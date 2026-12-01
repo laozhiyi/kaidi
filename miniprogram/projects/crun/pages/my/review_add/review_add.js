@@ -1,3 +1,4 @@
+const Dialog = require('../../../../../helper/dialog_helper.js');
 ﻿const Ops = require('../../../biz/operations_biz.js');
 const ProjectBiz = require('../../../biz/project_biz.js');
 const Passport = require('../../../../../comm/biz/passport_biz.js');
@@ -49,7 +50,7 @@ Page({
       for (const key of ['order-mail-take', 'order-mail-mine', 'order-mail-posted', 'order-mail-done']) wx.removeStorageSync(key.toUpperCase() + '_LIST');
       if (!this._visible) return;
       this.setData({ 'context.canReview': false, 'context.reviewed': true });
-      wx.showModal({
+      Dialog.showModal({
         title: '评价成功',
         content: '评价已记录，并参与对方信誉分计算。',
         showCancel: false,

@@ -13,24 +13,6 @@ const rules = require('./order_rules.js');
 const profileRules = require('./profile_rules.js');
 const Agreements = require('../public/agreement_versions.js');
 const AccountService = require('./account_service.js');
-const config = require('../../../config/config.js');
-
-function studentProof(forms) {
- const cards = profileRules.formValue(forms, 'studentCard');
- return [profileRules.formValue(forms, 'studentId'), (Array.isArray(cards) ? cards[0] : cards) || ''];
-}
-
-function sameStudentProof(a, b) {
- return a[0] === b[0] && a[1] === b[1];
-}
-
-function isArchivedStudentCard(fileId) {
- return /^cloud:\/\/[^/]+\/private-evidence\//.test(fileId);
-}
-
-function studentProofLocked(user, proof = studentProof(user.USER_FORMS)) {
- return user.USER_STATUS === 1 && Boolean(proof[1]) && isArchivedStudentCard(proof[1]);
-}
 
 function newUser(projectId, userId, id, now) {
  return { _pid: projectId, USER_ID: 'USER' + id.slice(0, 28), USER_MINI_OPENID: userId,
@@ -60,7 +42,7 @@ class PassportService extends BaseProjectService {
   // 停用用户可以重新填写资料提交，提交后回到待审核，由管理员复核后恢复使用。
   // 首次注册接口不接受停用账号：只有资料编辑（edit_base）能走复审通道。
   const wasDisabled = previous.USER_STATUS === 9;
-  if (wasDisabled && !allowDisabled) this.AppError('账号已停用，请联系客服');
+  if (wasDisabled && !allowDisabled) this.AppError('账号已停用，请在消息中心查看原因');
   try { Agreements.userConsent(previous.USER_AGREEMENTS, input.agreements, Date.now()); }
   catch (error) { this.AppError(error.message); }
   const strictPhone = profileRules.requiresProfilePhoneVerification();
@@ -68,32 +50,10 @@ class PassportService extends BaseProjectService {
   const name = rules.text(input.name, '昵称', 30, true), mobile = rules.text(input.mobile, '手机', 11, true);
   if ((strictPhone || profileRules.isPhoneLoginEnabled()) && previous.USER_MOBILE_VERIFIED === true && mobile !== previous.USER_MOBILE) this.AppError('手机号已变化，请重新授权微信手机号后保存');
   const pic = rules.text(input.pic, '头像', 500, true);
-  let forms = input.forms || [];
+  const forms = profileRules.withoutStudentCard(input.forms || []);
   checkAvatar(userId, pic, previous);
   const error = profileRules.validationError({ name, mobile, pic, forms });
   if (error) this.AppError(error);
-  const firstCompletion = !profileRules.isComplete(previous);
-  const previousProof = studentProof(previous.USER_FORMS);
-  const submittedProof = studentProof(forms);
-  const studentCardChanged = submittedProof[1] !== previousProof[1];
-  const updatingProof = strictPhone && !registering && studentCardChanged;
-  if (updatingProof && studentProofLocked(previous, previousProof)) {
-   this.AppError('学生证审核通过后不能自行修改，如需更正请联系客服');
-  }
-  if (firstCompletion || updatingProof) {
-   const requiredError = profileRules.requiredForRegistration(forms);
-   if (requiredError) this.AppError(requiredError);
-  }
-  const keepsArchivedCard = submittedProof[1] === previousProof[1] && isArchivedStudentCard(submittedProof[1]);
-  if (strictPhone && submittedProof[1] && (firstCompletion || updatingProof) && !keepsArchivedCard) {
-   const fileId = submittedProof[1];
-   const environment = config.CLOUD_ID;
-   if (!environment || !fileId.startsWith('cloud://' + environment + '/') && !fileId.startsWith('cloud://' + environment + '.')) {
-    this.AppError('请上传当前小程序的学生证照片');
-   }
-   const archived = await require('../../../framework/validate/content_check.js').checkCloudImage(fileId);
-   forms = forms.map(item => item.mark === 'studentCard' ? { ...item, type: 'image', val: [archived] } : item);
-  }
   const cfg = await new (require('./operation_config_service.js'))().getConfig();
   const campus = profileRules.formValue(forms, 'campus');
   // 所在校区取全校开放校区，不再局限当前服务校区。
@@ -102,7 +62,7 @@ class PassportService extends BaseProjectService {
   const campusList = campusScope ? allowedCampuses : cfg.campuses;
   if (!campusList.includes(campus) && campus !== profileRules.formValue(previous && previous.USER_FORMS, 'campus')) this.AppError('请选择有效的所在校区');
   const conflict = await this._findPhoneConflict(mobile, userId);
-  if (conflict) this.AppError('该联系电话已登记，请联系客服核实');
+  if (conflict) this.AppError('该联系电话已登记，请核对后重试');
   await store.limit(this.getProjectId(), userId, 'profile', 10, 3600000);
   const id = previous._id;
   await store.transaction(async tx => {
@@ -111,27 +71,23 @@ class PassportService extends BaseProjectService {
    const current = await store.get(tx, 'user', id);
    if (!current) this.AppError('账号状态已变化，请重新微信登录');
    // 停用账号允许重新提交资料，改由本次提交进入待审核；其他停用状态不允许直接改资料。
-   if (current.USER_STATUS === 9 && !wasDisabled) this.AppError('账号已停用，请联系客服');
+   if (current.USER_STATUS === 9 && !wasDisabled) this.AppError('账号已停用，请在消息中心查看原因');
    const oldSex = profileRules.formValue(current.USER_FORMS, 'sex');
-   if (current.USER_STATUS === 1 && ['男', '女'].includes(oldSex) && profileRules.formValue(forms, 'sex') !== oldSex) this.AppError('性别审核通过后不能自行修改，如需更正请联系客服');
+   if (current.USER_STATUS === 1 && ['男', '女'].includes(oldSex) && profileRules.formValue(forms, 'sex') !== oldSex) this.AppError('性别审核通过后不能自行修改，如需更正，请通过「意见反馈」提交说明');
    if (!profileRules.allowsManualRegistration() && current.USER_MOBILE_VERIFIED !== true) this.AppError('请先授权验证微信手机号');
    if ((strictPhone || profileRules.isPhoneLoginEnabled()) && current.USER_MOBILE_VERIFIED === true && current.USER_MOBILE !== mobile) this.AppError('手机号已变化，请重新授权微信手机号后保存');
    const completing = !profileRules.isComplete(current);
    if (registering && !completing) return;
-   if (strictPhone && studentProof(current.USER_FORMS)[1] !== previousProof[1]) this.AppError('学生证资料已更新，请刷新后再保存');
-   if (strictPhone && studentCardChanged && studentProofLocked(current, previousProof)) this.AppError('学生证审核通过后不能自行修改，如需更正请联系客服');
-   if (completing) {
-    const requiredError = profileRules.requiredForRegistration(forms);
-    if (requiredError) this.AppError(requiredError);
-   }
    if (current && previous && current.USER_MOBILE !== previous.USER_MOBILE && current.USER_MOBILE !== mobile) this.AppError('手机号已变化，请刷新资料后再保存');
    const phoneKey = store.schoolKey(this.getProjectId(), 'phone', mobile), phone = await store.get(tx, 'identity_unique', phoneKey);
-   if (phone && phone.userId !== userId && (!strictPhone || phone.verified === true)) this.AppError('该联系电话已登记，请联系客服核实');
+   if (phone && phone.userId !== userId && (!strictPhone || phone.verified === true)) this.AppError('该联系电话已登记，请核对后重试');
    if (current && current.USER_MOBILE && current.USER_MOBILE !== mobile) {
     const oldKey = store.schoolKey(this.getProjectId(), 'phone', current.USER_MOBILE), old = await store.get(tx, 'identity_unique', oldKey);
     if (old && old.userId === userId) await tx.collection(store.collection('identity_unique')).doc(oldKey).remove();
    }
    const now = Date.now(), data = current;
+   // 旧证件随资料保存移除前登记归属，注销时仍可擦除。
+   const retiredMedia = [profileRules.formValue(current.USER_FORMS, 'studentCard'), current.USER_OBJ?.studentCard];
    const accepted = Agreements.userConsent(current.USER_AGREEMENTS, input.agreements, now);
    if (!Agreements.currentUser(current.USER_AGREEMENTS)) {
     data.USER_AGREEMENT_HISTORY = [...(data.USER_AGREEMENT_HISTORY || []), accepted];
@@ -146,7 +102,7 @@ class PassportService extends BaseProjectService {
    Object.assign(data, { USER_NAME: name, USER_MOBILE: mobile, USER_MOBILE_VERIFIED: data.USER_MOBILE_VERIFIED === true && data.USER_MOBILE === mobile,
     USER_PIC: pic, USER_FORMS: forms, USER_OBJ: dataUtil.dbForms2Obj(forms), USER_PROFILE_COMPLETE: true, USER_EDIT_TIME: now });
    await store.set(tx, 'identity_unique', phoneKey, { _pid: this.getProjectId(), userId, verified: data.USER_MOBILE_VERIFIED, updatedAt: now });
-   await AccountService.recordMedia(tx, userId, [previous.USER_PIC, pic, forms]);
+   await AccountService.recordMedia(tx, userId, [previous.USER_PIC, pic, forms, retiredMedia]);
    await store.set(tx, 'user', id, data);
   });
   try {
@@ -179,7 +135,7 @@ class PassportService extends BaseProjectService {
   if (!userId) this.AppError('请先点击微信登录');
   const previous = await UserModel.getOne({ USER_MINI_OPENID: userId });
   if (!previous) this.AppError('请先点击微信登录，再设置头像昵称');
-  if (previous.USER_STATUS === 9) this.AppError('账号已停用，请联系客服');
+  if (previous.USER_STATUS === 9) this.AppError('账号已停用，请在消息中心查看原因');
   const name = rules.text(input.name, '昵称', 30, true);
   const pic = rules.text(input.pic, '头像', 500, true);
   checkAvatar(userId, pic, previous);
@@ -187,7 +143,7 @@ class PassportService extends BaseProjectService {
   await store.transaction(async tx => {
    const current = await store.get(tx, 'user', previous._id);
    if (!current || current.USER_MINI_OPENID !== userId) this.AppError('账号状态已变化，请重新微信登录');
-   if (current.USER_STATUS === 9) this.AppError('账号已停用，请联系客服');
+   if (current.USER_STATUS === 9) this.AppError('账号已停用，请在消息中心查看原因');
    Object.assign(current, { USER_NAME: name, USER_PIC: pic, USER_EDIT_TIME: Date.now() });
    await AccountService.recordMedia(tx, userId, [previous.USER_PIC, pic]);
    await store.set(tx, 'user', previous._id, current);
@@ -201,13 +157,13 @@ class PassportService extends BaseProjectService {
   const account = new AccountService();
   await account.prepareLogin(userId);
   const previous = await UserModel.getOne({ USER_MINI_OPENID: userId });
-  if (previous && previous.USER_STATUS === 9) this.AppError('账号已停用，请联系客服');
+  if (previous && previous.USER_STATUS === 9) this.AppError('账号已停用，请在消息中心查看原因');
   const id = previous ? previous._id : store.schoolKey(this.getProjectId(), 'user', userId);
   const session = await store.transaction(async tx => {
    const scope = store.scope();
    if (scope && !await store.get(tx, 'school', scope.schoolId)) this.AppError('学校配置不存在');
    const current = await store.get(tx, 'user', id);
-   if (current && current.USER_STATUS === 9) this.AppError('账号已停用，请联系客服');
+   if (current && current.USER_STATUS === 9) this.AppError('账号已停用，请在消息中心查看原因');
    if (!current && previous) this.AppError('账号状态已变化，请重新登录');
    const now = Date.now(), data = current || newUser(this.getProjectId(), userId, id, now);
    await store.set(tx, 'user', id, { ...data, USER_LOGIN_TIME: now, USER_LOGIN_CNT: (data.USER_LOGIN_CNT || 0) + 1 });
@@ -215,7 +171,7 @@ class PassportService extends BaseProjectService {
   });
   const result = await this.login(userId);
   if (!result.token) this.AppError('账号状态已变化，请重新登录');
-  if (result.token.status === 9) this.AppError('账号已停用，请联系客服');
+  if (result.token.status === 9) this.AppError('账号已停用，请在消息中心查看原因');
   return { ...result, token: { ...result.token, sessionToken: session.sessionToken, mediaGeneration: session.mediaGeneration }, cancellationCancelled: session.cancellationCancelled, user: await this.getMyDetail(userId) };
  }
 
@@ -244,7 +200,7 @@ class PassportService extends BaseProjectService {
   const code = rules.text(input && input.code, '微信手机号授权', 200, true);
   const previous = await UserModel.getOne({ USER_MINI_OPENID: userId });
   if (!previous && !createAccount) this.AppError('请先点击微信登录');
-  if (previous && previous.USER_STATUS === 9) this.AppError('账号已停用，请联系客服');
+  if (previous && previous.USER_STATUS === 9) this.AppError('账号已停用，请在消息中心查看原因');
   await store.limit(this.getProjectId(), userId, 'wechat-phone', 10, 3600000);
   const cloud = cloudBase.getCloud();
   let result;
@@ -264,17 +220,17 @@ class PassportService extends BaseProjectService {
   const mobile = info.purePhoneNumber || info.pure_phone_number;
   if (String(info.countryCode || info.country_code) !== '86' || typeof mobile !== 'string' || !/^1[3-9][0-9]{9}$/.test(mobile)) this.AppError('请授权有效的中国大陆手机号');
   const conflict = await this._findPhoneConflict(mobile, userId);
-  if (conflict) this.AppError('该手机号已登记其他账号，请联系客服核实');
+  if (conflict) this.AppError('该手机号已登记其他账号，请核对后重试');
   const id = previous ? previous._id : store.schoolKey(this.getProjectId(), 'user', userId);
   await store.transaction(async tx => {
    const current = await store.get(tx, 'user', id);
    if (!current && !createAccount) this.AppError('账号状态已变化，请重新登录');
-   if (current && current.USER_STATUS === 9) this.AppError('账号已停用，请联系客服');
+   if (current && current.USER_STATUS === 9) this.AppError('账号已停用，请在消息中心查看原因');
    if (!createAccount && current.USER_MOBILE !== previous.USER_MOBILE && current.USER_MOBILE !== mobile) {
     this.AppError('联系电话已更新，请刷新资料后再试');
    }
    const phoneKey = store.schoolKey(this.getProjectId(), 'phone', mobile), owner = await store.get(tx, 'identity_unique', phoneKey);
-   if (owner && owner.userId !== userId && (createAccount || owner.verified === true)) this.AppError('该手机号已登记其他账号，请联系客服核实');
+   if (owner && owner.userId !== userId && (createAccount || owner.verified === true)) this.AppError('该手机号已登记其他账号，请核对后重试');
    if (current && current.USER_MOBILE && current.USER_MOBILE !== mobile) {
     const oldKey = store.schoolKey(this.getProjectId(), 'phone', current.USER_MOBILE), old = await store.get(tx, 'identity_unique', oldKey);
     if (old && old.userId === userId) await tx.collection(store.collection('identity_unique')).doc(oldKey).remove();
@@ -310,7 +266,7 @@ class PassportService extends BaseProjectService {
 		}
 		let fields = 'USER_PIC,USER_MOBILE,USER_MOBILE_VERIFIED,USER_PROFILE_COMPLETE,USER_NAME,USER_FORMS,USER_OBJ,USER_STATUS,USER_CHECK_REASON,USER_PAY_PIC,USER_ROLE,USER_AGREEMENTS'
 		const user = await UserModel.getOne(where, fields);
-  return user ? { ...user, USER_MOBILE_VERIFIED: user.USER_MOBILE_VERIFIED === true, USER_PROFILE_COMPLETE: profileRules.isComplete(user), allowManualRegistration: profileRules.allowsManualRegistration(), phoneLoginEnabled: profileRules.isPhoneLoginEnabled(), profilePhoneRequired: profileRules.requiresProfilePhoneVerification(), studentProofLocked: profileRules.requiresProfilePhoneVerification() && studentProofLocked(user) } : null;
+  return user ? { ...profileRules.withoutRetiredMedia(user), USER_MOBILE_VERIFIED: user.USER_MOBILE_VERIFIED === true, USER_PROFILE_COMPLETE: profileRules.isComplete(user), allowManualRegistration: profileRules.allowsManualRegistration(), phoneLoginEnabled: profileRules.isPhoneLoginEnabled(), profilePhoneRequired: profileRules.requiresProfilePhoneVerification() } : null;
 	}
 
  async editBase(userId,input){await this._saveProfile(userId,input,false,true);return {ok:true,...await this.login(userId)};}

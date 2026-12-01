@@ -1,4 +1,5 @@
 'use strict';
+const { mockDialogs } = require('./dialog-mock.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -22,6 +23,7 @@ function makeProfile(address = '1栋101室') {
     USER_AGREEMENTS: { userVersion: '2026-11-27', privacyVersion: '2026-11-27', acceptedAt: 1 },
     USER_FORMS: [
       { mark: 'campus', type: 'text', val: '育才校区' },
+      { mark: 'studentId', type: 'text', val: '202400000001' },
       { mark: 'contacts', type: 'json', val: [{ name: '联系人', phone: '13900000000', isDefault: true }] },
       { mark: 'addresses', type: 'json', val: address ? [{ label: '一期', detail: address, isDefault: true }] : [] }
     ] };
@@ -73,6 +75,7 @@ function harness(options = {}) {
   const context = vm.createContext({ wx, console: { log() {}, warn: (...args) => errors.push(args), error: (...args) => errors.push(args) },
     setTimeout, clearTimeout, getApp: () => ({ globalData: {} }), getCurrentPages: () => options.currentPages || [] });
   function load(relative) {
+    if (relative.replaceAll('\\', '/').endsWith('/dialog_helper.js')) return mockDialogs(wx);
     const file = path.resolve(root, relative), key = path.relative(root, file).replaceAll('\\', '/');
     if (Object.prototype.hasOwnProperty.call(stubs, key)) return stubs[key];
     if (modules.has(file)) return modules.get(file).exports;

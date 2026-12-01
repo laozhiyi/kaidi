@@ -39,3 +39,4 @@
     <button bindtap="saveGrant" disabled="{{busy || loading || !adminReady}}">保存授权并使旧登录失效</button>
   </view>
 </view>
+<app-dialog id="app-dialog" />

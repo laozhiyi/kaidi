@@ -13,6 +13,11 @@ const active = ['pending', 'paid', 'transfer_pending'];
 let reportedInvalidConfig = false;
 
 class PaymentService {
+ static assertWechatEarningsAmount(total) {
+  const amount = Math.floor(total * 9 / 10);
+  if (!Number.isSafeInteger(total) || amount < 1 || amount >= 200000) throw new AppError('当前商户无法按此金额向骑手出款，请调整跑腿费');
+ }
+
  static newOrderMode() {
   if (cfg.provider === 'adapay') {
    if (cfg.adapayReady()) return 'adapay';
@@ -52,6 +57,7 @@ class PaymentService {
    const row = await store.get(tx, 'mail', id);
    if (!row || row.MAIL_USER_ID !== userId || row.MAIL_PAYMENT_MODE !== 'wechat' || row.MAIL_STATUS !== -1 ||
        row.MAIL_ADMIN_DELETED === true || row.MAIL_END_TIME <= Date.now()) throw new AppError('当前订单不可支付');
+   PaymentService.assertWechatEarningsAmount(row.MAIL_TOTAL_FEE);
    const old = await store.get(tx, 'payment', row.MAIL_PAY_NO);
    if (old && (old.state !== 'pending' || old.appid !== cfg.appid || old.merchant !== cfg.mchid)) {
     throw new AppError('支付单状态已变化，请联系在线客服');
@@ -163,7 +169,7 @@ class PaymentService {
     if (order.MAIL_STATUS === 99) order.MAIL_REFUND_STATUS = 'pending';
     await store.set(tx,'mail',payment.orderId,order);
    }
-   await store.set(tx,'payment',id,{...record,state:'paid',transactionId,nextCheckAt:Date.now()+60000});
+   await store.set(tx,'payment',id,{...record,state:'paid',transactionId,nextCheckAt:Date.now()+60000,...(order.MAIL_STATUS===99?{refundDueAt:Date.now()}:{})});
   });
  }
 
@@ -176,39 +182,62 @@ class PaymentService {
 
  async refund(id,payment) {
   const outRefundNo = store.key('refund',id);
-  const result = await api.request('POST',refunds,{
-   out_trade_no:id,out_refund_no:outRefundNo,reason:'订单已取消',
-   amount:{refund:payment.amount,total:payment.amount,currency:'CNY'}
+  const refundAttempt = await store.transaction(async tx=>{
+   const record=await store.get(tx,'payment',id), order=await store.get(tx,'mail',payment.orderId);
+   if(record?.state!=='paid' || !order || order.MAIL_STATUS!==99 || order.MAIL_PAY_NO!==id || order.MAIL_PAY_STATUS!==1) return null;
+   if(record.refundNo) return {query:true};
+   await store.set(tx,'payment',id,{...record,refundNo:outRefundNo,refundDueAt:record.refundDueAt||Date.now()});
+   return {query:false};
   });
-  const status = result?.status === 'SUCCESS' ? result : await api.request('GET',refunds + '/' + outRefundNo);
+  if (!refundAttempt) return;
+  const query=()=>api.request('GET',refunds+'/'+outRefundNo);
+  let status;
+  if (refundAttempt.query) {
+   try { status=await query(); }
+   catch(error) { if(!['RESOURCE_NOT_EXISTS','NOT_FOUND'].includes(error.code)) throw error; }
+  }
+  if (!status) {
+   const result=await api.request('POST',refunds,{
+    out_trade_no:id,out_refund_no:outRefundNo,reason:'订单已取消',
+    amount:{refund:payment.amount,total:payment.amount,currency:'CNY'}
+   });
+   status=result?.status==='SUCCESS'?result:await query();
+  }
   if (status?.out_refund_no !== outRefundNo || status.out_trade_no !== id ||
       status.amount?.refund !== payment.amount || status.amount?.total !== payment.amount) throw new Error('REFUND_MISMATCH');
-  const done = status.status === 'SUCCESS';
+  if (!['SUCCESS','PROCESSING','CLOSED','ABNORMAL'].includes(status.status)) throw new Error('REFUND_STATUS_UNKNOWN');
+  const done = status.status === 'SUCCESS', closed = status.status === 'CLOSED';
   await store.transaction(async tx => {
    const record = await store.get(tx,'payment',id);
    const row = await store.get(tx,'mail',payment.orderId);
    if (!row || row.MAIL_STATUS !== 99 || row.MAIL_PAY_NO !== id || record?.state !== 'paid') return;
-   row.MAIL_REFUND_STATUS = done ? 'success' : status.status === 'PROCESSING' ? 'processing' : 'needs_review';
+   row.MAIL_REFUND_STATUS = done ? 'success' : status.status === 'PROCESSING' ? 'processing' : status.status === 'CLOSED' ? 'failed' : 'needs_review';
    if (done) row.MAIL_PAY_STATUS = 2;
    await store.set(tx,'mail',payment.orderId,row);
-   await store.set(tx,'payment',id,{...record,state:done?'refunded':'paid',nextCheckAt:done?0:Date.now()+60000});
+   await store.set(tx,'payment',id,{...record,state:done?'refunded':closed?'needs_review':'paid',refundChannelStatus:status.status,nextCheckAt:done||closed?0:Date.now()+60000});
   });
  }
 
- async sweep(deadline = Date.now() + 10000) {
+ async sweep(deadline = Date.now() + 10000, scope = null) {
   if (!cfg.ready() && !(cfg.adapayReady && cfg.adapayReady())) return;
-  await tenant.system(async () => {
-   const db = store.database();
-   const rows = (await db.collection(store.collection('payment')).where({
-    _pid:'crun',state:db.command.in(active),nextCheckAt:db.command.lte(Date.now())
-   }).orderBy('nextCheckAt','asc').limit(10).get()).data;
+  return tenant.system(async () => {
+   const db = store.database(), cmd = db.command, now = Date.now();
+   const due={_pid:'crun',...(scope?{schoolId:scope.schoolId,campusId:scope.campusId}:{}),state:cmd.in(active),nextCheckAt:cmd.lte(now)};
+   const payment=()=>db.collection(store.collection('payment'));
+   const priority=(await payment().where({...due,state:'paid',refundDueAt:cmd.gt(0)})
+    .orderBy('refundDueAt','asc').limit(10).get()).data;
+   const remaining=10-priority.length;
+   const other=remaining?(await payment().where(cmd.and([due,cmd.or([{refundDueAt:cmd.exists(false)},{refundDueAt:cmd.lte(0)}])]))
+    .orderBy('nextCheckAt','asc').limit(remaining).get()).data:[];
+   const result={refundCandidates:priority.length,oldestRefundWaitMs:priority.length?now-priority[0].refundDueAt:0,processed:0,failed:0};
    const windowEnd = Math.min(deadline,Date.now()+10000);
-   for (const row of rows) {
+   for (const row of [...priority,...other]) {
     if (Date.now() >= windowEnd) break;
     try {
      await tenant.run({schoolId:row.schoolId,campusId:row.campusId},() => row.state === 'transfer_pending'
       ? new (require('./earnings_service.js'))().reconcile(row._id) : this.reconcile(row._id));
-    } catch (error) { console.error('[payment] reconcile failed',row._id,error.code || error.message); }
+     result.processed++;
+    } catch (error) { result.failed++; console.error('[payment] reconcile failed',row._id,error.code || error.message); }
     await store.transaction(async tx => {
      const current = await store.get(tx,'payment',row._id);
      if (current && active.includes(current.state) && current.nextCheckAt <= Date.now()) {
@@ -216,6 +245,7 @@ class PaymentService {
      }
     });
    }
+   return result;
   });
  }
 

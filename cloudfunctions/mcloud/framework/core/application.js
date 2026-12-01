@@ -12,6 +12,14 @@ const appOther = require('./app_other.js');
 const config = require('../../config/config.js');
 global.PID = 'unknown';
 
+const closedCampusRoutes = new Set([
+ 'mail/view','mail/list','mail/pickup','mail/deliver','mail/update_proof','mail/correct_pickup',
+ 'mail/overdue_reason','mail/request_delivery_location','mail/remind','mail/finish',
+ 'mail/exception','mail/resolve_exception','mail/cancel','mail/buy_receipt','mail/confirm_goods_payment',
+ 'mail/payment_status','mail/earnings_confirm_package','mail/earnings_reissue',
+ 'feedback/insert','feedback/my_list','feedback/my_detail','operations/config','operations/recover'
+]);
+
 async function app(event, context) { 
 
 	// 非标业务处理
@@ -93,7 +101,9 @@ async function app(event, context) {
   const tenant = require('../tenancy/tenant_context.js');
   const TenantService = require('../../project/crun/service/tenant_service.js');
   const globalAccount = r === 'passport/logout' || r === 'passport/cancel';
-  const scope = r === 'tenant/catalog' || globalAccount ? null : await new TenantService().resolve(event.scope, {allowDisabled:r.startsWith('admin/')});
+  const adminRoute = r.startsWith('admin/');
+  const scope = r === 'tenant/catalog' || globalAccount ? null : await new TenantService().resolve(event.scope, {allowDisabled:adminRoute || closedCampusRoutes.has(r)});
+  if (!adminRoute && scope?.school?.enabled === false) throw new (require('./app_error.js'))('学校已停用，请重新选择');
 		// 引入逻辑controller 
 		controllerName = controllerName.toLowerCase().trim();
 		const ControllerClass = require('project/'+PID +'/controller/' + controllerName + '.js');

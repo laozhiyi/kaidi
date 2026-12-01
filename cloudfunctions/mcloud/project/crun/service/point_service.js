@@ -3,6 +3,7 @@ const Base = require('./base_project_service.js');
 const store = require('./operation_store.js');
 const UserModel = require('../model/user_model.js');
 const Operations = require('./operations_service.js');
+const profileRules = require('./profile_rules.js');
 const timeUtil = require('../../../framework/utils/time_util.js');
 const crypto = require('crypto');
 
@@ -22,12 +23,13 @@ const REASON_TEXT = {
 const CATALOG = Object.freeze([
  Object.freeze({ id: 'print_free', name: '免费打印券', cost: 100, icon: 'print', hint: '到打印店出示后点「确认核销」' }),
  Object.freeze({ id: 'sto_minus3', name: '立减3元券', cost: 500, icon: 'sto', hint: '寄申通快递时出示后点「确认核销」' }),
- Object.freeze({ id: 'free_order', name: '免单特权', cost: 1000, icon: 'official', hint: '联系云速取客服使用，使用时点「确认核销」' })
+ Object.freeze({ id: 'free_order', name: '免单特权', cost: 1000, icon: 'official', hint: '请通过「意见反馈」登记使用，使用时点「确认核销」' }),
+ Object.freeze({ id: 'charm', name: '挂件', cost: 0, icon: 'charm', hint: '领取时出示兑换券码', limitPerUser: 1 })
 ]);
-// 上架中的商品 id。目前商品全部下架：列表不返回、也不能兑换；目录保留是为了已兑换的券仍能显示和核销。
-// 重新上架时把对应 id 加进来即可。
-const ON_SHELF = Object.freeze([]);
+// 下架商品仍保留在目录中，用于历史券的显示、幂等重试与核销。
+const ON_SHELF = Object.freeze(['charm']);
 const DEFAULT_HINT = '出示后点「确认核销」';
+const PROFILE_REQUIRED = 2310;
 const REQUEST_ID_RE = /^[a-zA-Z0-9_-]{16,100}$/;
 const VOUCHER_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const REDEEM_LIMIT = { max: 5, windowMs: 60000 };
@@ -113,10 +115,16 @@ class PointService extends Base {
   await this._award(tx, { userId: poster, change: RULES.invite_first_order, reason: 'invite_first_order', orderId: mail._id, relatedUserId: invite.INV_USER_ID, key: inviteeKey, role: 'invitee' });
   return true;
  }
+ _assertAccount(user) {
+  if (!user) this.AppError('请先完成注册并登录');
+  if (![0, 1, 8].includes(user.USER_STATUS) || user.USER_REVIEW_REQUIRED === true) {
+   this.AppError('账号不可用，请在消息中心查看账号状态');
+  }
+ }
  // 我的积分：余额 + 最近明细（分页）。只查本人，不接受外部传入的 userId。
  async my(userId, { page = 1, size = 20 } = {}) {
   const user = userId && await UserModel.getOne({ USER_MINI_OPENID: userId });
-  if (!user) this.AppError('请先完成注册并登录');
+  this._assertAccount(user);
   const result = await new Operations().list('point_log', { userId }, Number(page), 'at', Number(size), { direction: 'desc' });
   return {
    points: Number(user.USER_POINTS) || 0,
@@ -131,11 +139,24 @@ class PointService extends Base {
    page: result.page, size: result.size, total: result.total, hasMore: result.hasMore
   };
  }
- // 上架中的商品 + 当前余额；下架的商品不出现在列表里。
+ async _redemptionCount(user, item) {
+  const count = user.USER_POINT_REDEMPTIONS?.[item.id];
+  if (count !== undefined) return count;
+  // 旧券没有用户兑换计数，按积分流水查询，已核销的券也计入。
+  const result = await store.database().collection(store.collection('point_log'))
+   .where({ _pid: this.getProjectId(), userId: user.USER_MINI_OPENID, reason: 'redeem', itemId: item.id }).count();
+  return result.total;
+ }
+ // 上架中的商品、当前余额和限兑状态。
  async items(userId) {
   const user = userId && await UserModel.getOne({ USER_MINI_OPENID: userId });
-  if (!user) this.AppError('请先完成注册并登录');
-  return { points: Number(user.USER_POINTS) || 0, items: CATALOG.filter(item => this.onShelf(item)).map(item => ({ ...item })) };
+  this._assertAccount(user);
+  const items = await Promise.all(CATALOG.filter(item => this.onShelf(item)).map(async item => {
+   if (!item.limitPerUser) return { ...item };
+   const redeemedCount = await this._redemptionCount(user, item);
+   return { ...item, redeemedCount, redeemed: redeemedCount >= item.limitPerUser };
+  }));
+  return { points: Number(user.USER_POINTS) || 0, profileComplete: profileRules.isComplete(user), items };
  }
  onShelf(item) { return ON_SHELF.includes(item && item.id); }
  _voucherView(row) {
@@ -147,21 +168,20 @@ class PointService extends Base {
    cost: Math.abs(Number(row.change) || 0), at: timeUtil.timestamp2Time(row.at, 'Y-M-D h:m'),
    status: usedAt > 0 ? 'used' : 'unused', statusText: usedAt > 0 ? '已使用' : '未使用',
    usedAt: usedAt > 0 ? timeUtil.timestamp2Time(usedAt, 'Y-M-D h:m') : '',
-   hint: row.hint || (item && item.hint) || DEFAULT_HINT
+   hint: (row.itemId === 'free_order' && item && item.hint) || row.hint || (item && item.hint) || DEFAULT_HINT
   };
  }
  /**
   * 兑换：扣分与 point_log 在同一个事务里落库，事务内只按 _id 读写。
   * 幂等：日志 _id 由 requestId + userId 决定，同一请求重复提交直接返回第一次的券码。
-  * 并发：每次兑换都要写同一个 user 文档，云开发事务冲突保证同时只有一个提交成功，
-  * 失败的一方由 store.transaction 重试并重新读取最新余额，余额不够就被拒绝。
+  * 并发：余额和限兑计数都写入同一个 user 文档，事务冲突后重试时重新读取并校验。
   */
  async redeem(userId, { itemId, requestId } = {}) {
   if (typeof requestId !== 'string' || !REQUEST_ID_RE.test(requestId)) this.AppError('请求标识无效，请刷新后重试');
   const item = CATALOG.find(entry => entry.id === itemId);
   if (!item) this.AppError('商品不存在或已下架');
   const found = userId && await UserModel.getOne({ USER_MINI_OPENID: userId });
-  if (!found || found.USER_STATUS !== 1) this.AppError('请先完成注册并登录');
+  this._assertAccount(found);
   const pid = this.getProjectId();
   const id = store.schoolKey(pid, 'point', 'redeem', requestId, userId);
   const replay = (row, points) => {
@@ -169,30 +189,45 @@ class PointService extends Base {
    return { ...this._voucherView(row), points, alreadyRedeemed: true };
   };
   const seen = await store.get(store.database(), 'point_log', id);
-  if (seen) return replay(seen, Number((await UserModel.getOne({ USER_MINI_OPENID: userId })).USER_POINTS) || 0);
+  if (seen) return replay(seen, Number(found.USER_POINTS) || 0);
   if (!this.onShelf(item)) this.AppError('该商品待上架，暂不能兑换');
+  const limitMessage = '该商品每人限兑' + item.limitPerUser + '次';
+  const redemptionCount = item.limitPerUser ? await this._redemptionCount(found, item) : 0;
+  if (item.limitPerUser && redemptionCount >= item.limitPerUser) {
+   // 查历史流水期间，同一个请求可能刚刚提交成功。
+   const saved = await store.get(store.database(), 'point_log', id);
+   if (saved) return replay(saved, Number(found.USER_POINTS) || 0);
+   this.AppError(limitMessage);
+  }
+  if (!profileRules.isComplete(found)) this.AppError('请先完善个人资料后再兑换', PROFILE_REQUIRED);
   // 已保存的请求走上面的幂等返回，不占用限流额度；新请求才限流防连点。
   await store.limit(pid, userId, 'point_redeem', REDEEM_LIMIT.max, REDEEM_LIMIT.windowMs);
   return store.transaction(async tx => {
    const user = await store.get(tx, 'user', found._id);
-   if (!user || user._pid !== pid || user.USER_MINI_OPENID !== userId || user.USER_STATUS !== 1) this.AppError('账号不可用');
+   if (!user || user._pid !== pid || user.USER_MINI_OPENID !== userId) this.AppError('账号不可用');
+   this._assertAccount(user);
    const balance = Number(user.USER_POINTS) || 0;
    const old = await store.get(tx, 'point_log', id);
    if (old) return replay(old, balance);
-   if (balance < item.cost) this.AppError('积分不足，还差 ' + (item.cost - balance) + ' 积分');
+   const currentCount = user.USER_POINT_REDEMPTIONS?.[item.id] ?? redemptionCount;
+   if (item.limitPerUser && currentCount >= item.limitPerUser) this.AppError(limitMessage);
+   if (!profileRules.isComplete(user)) this.AppError('请先完善个人资料后再兑换', PROFILE_REQUIRED);
+   if (item.cost > 0 && balance < item.cost) this.AppError('积分不足，还差 ' + (item.cost - balance) + ' 积分');
    const at = Date.now(), row = {
-    _pid: pid, userId, change: -item.cost, reason: 'redeem', orderId: '', relatedUserId: '',
+    _pid: pid, userId, change: item.cost === 0 ? 0 : -item.cost, reason: 'redeem', orderId: '', relatedUserId: '',
     itemId: item.id, itemName: item.name, icon: item.icon, hint: item.hint, code: newVoucherCode(), usedAt: 0, at
    };
    await store.set(tx, 'point_log', id, row);
-   await store.set(tx, 'user', user._id, { ...user, USER_POINTS: balance - item.cost, USER_POINTS_TIME: at });
+   const nextUser = { ...user, USER_POINTS: balance - item.cost, USER_POINTS_TIME: at };
+   if (item.limitPerUser) nextUser.USER_POINT_REDEMPTIONS = { ...user.USER_POINT_REDEMPTIONS, [item.id]: currentCount + 1 };
+   await store.set(tx, 'user', user._id, nextUser);
    return { ...this._voucherView({ ...row, _id: id }), points: balance - item.cost };
   });
  }
  // 已兑换的券：只查本人（userId 来自登录态，不接受客户端传入）。
  async vouchers(userId, { page = 1, size = 20 } = {}) {
   const user = userId && await UserModel.getOne({ USER_MINI_OPENID: userId });
-  if (!user) this.AppError('请先完成注册并登录');
+  this._assertAccount(user);
   const result = await new Operations().list('point_log', { userId, reason: 'redeem' }, Number(page), 'at', Number(size), { direction: 'desc' });
   return { list: result.list.map(row => this._voucherView(row)), page: result.page, size: result.size, total: result.total, hasMore: result.hasMore };
  }
@@ -204,10 +239,13 @@ class PointService extends Base {
  async useVoucher(userId, { id } = {}) {
   if (typeof id !== 'string' || id.length < 1 || id.length > 200) this.AppError('券不存在');
   const found = userId && await UserModel.getOne({ USER_MINI_OPENID: userId });
-  if (!found || found.USER_STATUS !== 1) this.AppError('请先完成注册并登录');
+  this._assertAccount(found);
   const pid = this.getProjectId();
   await store.limit(pid, userId, 'point_use', USE_LIMIT.max, USE_LIMIT.windowMs);
   return store.transaction(async tx => {
+   const user = await store.get(tx, 'user', found._id);
+   if (!user || user._pid !== pid || user.USER_MINI_OPENID !== userId) this.AppError('账号不可用');
+   this._assertAccount(user);
    const row = await store.get(tx, 'point_log', id);
    if (!row || row._pid !== pid || row.userId !== userId || row.reason !== 'redeem') this.AppError('券不存在');
    if (Number(row.usedAt) > 0) return { ...this._voucherView({ ...row, _id: id }), alreadyUsed: true };

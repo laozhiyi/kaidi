@@ -5,3 +5,4 @@
   
   <block wx:if="{{isLoad}}"><include src="../admin_news_form_tpl.wxml" /></block>
 </view>
+<app-dialog id="app-dialog" />

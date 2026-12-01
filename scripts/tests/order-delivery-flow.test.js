@@ -27,7 +27,13 @@ async function harness(pickedUp = false) {
    return f.service[method](actor, params.id, { ...params, requestId: f.req('ui-' + ++sequence) });
   },
   async upload(paths) { const list = Array.from(paths || []); if (!list.length) return []; uploads.push(list); return list.map((_, index) => 'cloud://delivery/proof-' + index); },
- async uploadVideo(paths) { const list = Array.from(paths || []); if (!list.length) return []; uploads.push(['video:' + list[0]]); return ['cloud://delivery/video-0']; },
+ async uploadVideo(paths) {
+   const list = Array.from(paths || []); if (!list.length) return [];
+   if (list[0].startsWith('cloud://')) return list;
+   uploads.push(['video:' + list[0]]);
+   if (list[0] === 'bad.mp4') throw new Error('视频上传中断');
+   return ['cloud://delivery/video-0'];
+  },
   error: error => errors.push(error.message || error.msg),
  };
  const wx = {
@@ -165,7 +171,7 @@ test('card pickup opens details for photo proof, and delivery only advances afte
  assert.deepEqual(detail.data.detailUI.steps.map(step => step.label), labels);
  assert.equal(detail.data.detailUI.deliveryAddress, card.deliveryAddress);
  await detail.bindSubmitPanel(); detail.setData({ note: '   ' }); await detail.bindSubmitPanel();
- detail.setData({ note: '已放到201室门口，请及时查收。' }); await detail.bindSubmitPanel();
+ detail.setData({ note: '已放到201室门口，请及时查收。', building:'2号楼', floor:'2楼', landmark:'201室门口' }); await detail.bindSubmitPanel();
  assert.equal(h.uploads.length, 1); assert.equal(h.stored().MAIL_STATUS, 4);
  detail.setData({ images: ['local-photo.jpg'] }); await detail.bindSubmitPanel();
  assert.equal(h.stored().MAIL_STATUS, 2);
@@ -216,7 +222,7 @@ test('delivery links reload the order and refuse unpicked, changed or unrelated 
 
 test('a failed photo upload keeps the delivery draft and allows one successful retry', async () => {
  const h = await harness(true), page = h.mount('mail/my_detail/mail_my_detail', { id: h.id, panel: 'deliver' }); await page.onShow();
- page.setData({ note: '已当面交付，照片为包裹外观。', images: ['local.jpg'] });
+ page.setData({ note: '已当面交付，照片为包裹外观。', images: ['local.jpg'], deliveryMode:'face' });
  const upload = h.ops.upload; h.ops.upload = async () => { throw new Error('照片上传失败'); };
  await page.bindSubmitPanel();
  assert.equal(h.stored().MAIL_STATUS, 4); assert.equal(h.commands.length, 0);
@@ -243,16 +249,17 @@ test('hidden, stale or unrelated card actions cannot advance the order, and navi
  assert.equal(h.navigation.length, 2); assert.equal(h.stored().MAIL_STATUS, 4); page.onHide();
 });
 
-test('all card sections and detail roles use the full order address, including an older order form snapshot', async () => {
+test('card sections and details show coarse addresses to outsiders and full addresses to participants', async () => {
  const h = await harness(), list = h.mount('order/index/order_index', { tab: 1 }); list.onShow();
  const expected = '育才校区 · 五期 3栋201室（东侧楼梯入口）';
  for (const role of ['poster', 'rider', 'other']) {
   const mail = await h.f.service.viewMail(role, h.id);
+  const visibleAddress = role === 'other' ? '育才校区 · 五期 3栋' : expected;
   for (const tabIndex of [0, 1, 2, 3]) {
    list.setData({ tabIndex }); list.bindCommListCmpt({ detail: { dataList: { list: [mail] } } });
-   assert.equal(list.data.dataList.list[0].deliveryAddress, expected);
+   assert.equal(list.data.dataList.list[0].deliveryAddress, visibleAddress);
   }
-  assert.equal(UI.detail(mail).deliveryAddress, expected);
+  assert.equal(UI.detail(mail).deliveryAddress, visibleAddress);
  }
  const legacy = await h.f.service.viewMail('rider', h.id);
  legacy.MAIL_OBJ.address2 = '3栋201室（东侧楼梯入口）';
@@ -281,19 +288,17 @@ test('proof entry is a single control and photo or video are mutually exclusive 
  h.media.at(-1).success({ tempFiles: [{ tempFilePath: 'photo-a.jpg' }] });
  assert.deepEqual(Array.from(page.data.images), ['photo-a.jpg']);
 
- // 已有照片时改选视频要确认，确认后清空照片。
- page.bindAddProof(); h.actionSheets.at(-1).success({ tapIndex: 2 });
- assert.match(h.modals.at(-1).title, /改用视频/); h.modals.at(-1).success({ confirm: true });
+ // 取消拍摄或上传失败时保留照片，上传成功后才替换。
+ for (const file of ['', 'bad.mp4', 'clip.mp4']) {
+  page.bindAddProof(); h.actionSheets.at(-1).success({ tapIndex: 2 });
+  assert.match(h.modals.at(-1).title, /改用视频/); h.modals.at(-1).success({ confirm: true });
+  assert.deepEqual(Array.from(page.data.images), ['photo-a.jpg']);
+  assert.equal(h.media.at(-1).mediaType[0], 'video'); assert.equal(h.media.at(-1).maxDuration, 15);
+  await h.media.at(-1).success({ tempFiles: file ? [{ tempFilePath:file, duration:8, size:1024 }] : [] });
+ }
+ assert.deepEqual(h.errors, ['视频上传中断']);
+ assert.equal(page.data.video, 'cloud://delivery/video-0');
  assert.equal(page.data.images.length, 0);
- assert.equal(h.media.at(-1).mediaType[0], 'video'); assert.equal(h.media.at(-1).maxDuration, 15);
- h.media.at(-1).success({ tempFiles: [{ tempFilePath: 'clip.mp4', duration: 8, size: 1024 * 1024 }] });
- assert.equal(page.data.video, 'clip.mp4');
- assert.equal(page.data.images.length, 0);
-
- // 已有视频时再点入口只提示删除视频，不会偷偷改回照片。
- page.bindAddProof();
- assert.match(h.modals.at(-1).title, /已添加视频/); h.modals.at(-1).success({ confirm: false });
- assert.equal(page.data.video, 'clip.mp4');
 
  // 只有视频也能提交取件凭证，服务端同样接受。
  await page.bindSubmitPanel(); await page.bindPickupGateConfirm();
@@ -321,4 +326,63 @@ test('order cards always show explicit gender and upstairs requirement tags for 
  const list2 = plain.mount('order/index/order_index', { tab: 1 });
  list2.onShow(); await list2._syncOrders();
  assert.deepEqual(list2.data.dataList.list[0].requirementTags.map(tag => tag.text), ['性别不限', '不上楼']);
+});
+
+test('送达表单打开后跨过截止时间，提交显示理由框并保留照片', async () => {
+ const h=await harness(true);
+ const page=h.mount('mail/my_detail/mail_my_detail',{id:h.id,panel:'deliver'});
+ await page.onShow();
+ page.setData({note:'已放门口',images:['photo-a.jpg'],building:'2号楼',floor:'1楼',landmark:'门口'});
+ assert.equal(page.data.isDeliverOverdue,false);
+ page.data.mail.MAIL_DUE_TIME=Date.now()-1000;
+ await page.bindSubmitPanel();
+ assert.equal(page.data.isDeliverOverdue,true);
+ assert.deepEqual(page.data.images,['photo-a.jpg']);
+ assert.equal(h.commands.length,0);
+ page.onHide();
+});
+
+test('快递代取换件记录退回和重取并向发布者提供新面单', async () => {
+ const h=await harness(true), {f,id}=h;
+ await assert.rejects(f.service.correctPickup('poster',id,{requestId:f.req('outsider-return'),step:'return'}),/仅配送中的/);
+ await f.service.correctPickup('rider',id,{requestId:f.req('return'),step:'return'});
+ await f.service.correctPickup('rider',id,{requestId:f.req('repick'),step:'repick',images:['cloud://proof/new-waybill.jpg']});
+ const poster=await f.service.viewMail('poster',id), record=poster.MAIL_PICKUP_PROOF.corrections[0];
+ assert.ok(record.returnedAt>0 && record.repickedAt>=record.returnedAt);
+ assert.equal(poster.MAIL_MEDIA.correctedPickup.length,1);
+ assert.equal([...f.table('notification').values()].filter(row=>row.orderId===id&&row.action==='correct_pickup'&&row.userId==='poster').length,1);
+});
+
+test('送达投诉先暂停自动收货，客服结案后才可继续原订单',async()=>{
+ const {f,id,stored}=await harness(true);
+ await f.service.deliverMail('rider',id,{requestId:f.req('deliver'),note:'门口',images:['cloud://proof/sent.jpg']});
+ const feedback=new (f.load('feedback_service.js'))();
+ const input={orderId:id,type:'complain',title:'送达投诉',content:'指定位置未收到',deliveryIssue:'未收到',requestId:f.req('complaint')};
+ await assert.rejects(feedback.insertFeedback('other',input),/本人参与/);
+ const complaint=await feedback.insertFeedback('poster',input);
+ assert.equal((await feedback.insertFeedback('poster',input)).id,complaint.id);
+ assert.equal(stored().MAIL_STATUS,3);
+ assert.equal(stored().MAIL_EXCEPTION.feedbackId,complaint.id);
+ await assert.rejects(f.service.resolveExceptionMail('poster',id,{requestId:f.req('user-resume'),resolution:'resume'}),/仅异常申请人/);
+ const resolution={requestId:f.req('staff-resume'),resolution:'resume',note:'已核对取件、送达凭证和线下失物'};
+ await assert.rejects(f.service.resolveMail('admin',id,resolution),/先在投诉待办/);
+ await feedback.replyFeedback(complaint.id,'已核实收到', 'admin',0,f.req('staff-reply'));
+ await f.service.resolveMail('admin',id,resolution);
+ assert.equal(stored().MAIL_STATUS,2);
+});
+
+test('只有发布者可请求补充位置，同次重试不重复通知，损坏需保留三类照片',async()=>{
+ const {f,id,stored}=await harness(true);
+ await f.service.deliverMail('rider',id,{requestId:f.req('deliver'),mode:'place',building:'2号楼',floor:'1楼',landmark:'楼梯口',images:['cloud://proof/delivery.jpg']});
+ const input={requestId:f.req('position')};
+ await assert.rejects(f.service.requestDeliveryLocation('rider',id,input),/发布者/);
+ await f.service.requestDeliveryLocation('poster',id,input);
+ await f.service.requestDeliveryLocation('poster',id,input);
+ assert.deepEqual(stored().MAIL_DELIVERY_PROOF.location,{building:'2号楼',floor:'1楼',landmark:'楼梯口'});
+ assert.equal([...f.table('notification').values()].filter(item=>item.action==='request_delivery_location').length,1);
+ const damage={requestId:f.req('damage'),reason:'物品损坏',note:'包装破裂'};
+ await assert.rejects(f.service.exceptionMail('poster',id,damage),/外包装、面单和损坏部位/);
+ await f.service.exceptionMail('poster',id,{...damage,images:['cloud://proof/package','cloud://proof/waybill','cloud://proof/damage']});
+ assert.equal(stored().MAIL_EXCEPTION.damageEvidence,true);
+ assert.equal(stored().MAIL_STATUS,3);
 });

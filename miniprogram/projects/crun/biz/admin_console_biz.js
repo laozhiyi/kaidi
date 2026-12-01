@@ -1,3 +1,4 @@
+const Dialog = require('../../../helper/dialog_helper.js');
 const Admin = require('../../../comm/biz/admin_biz.js');
 const Ops = require('./operations_biz.js');
 const Address = require('./address_biz.js');
@@ -151,8 +152,6 @@ function userProfile(row) {
   const preview = row && row.USER_FORM_MEDIA && typeof row.USER_FORM_MEDIA === 'object' ? row.USER_FORM_MEDIA : {};
   const previewError = row && row.USER_FORM_MEDIA_ERROR || '图片暂时无法读取，请稍后刷新重试';
   const text = mark => plainText(map[mark] && map[mark].val);
-  const raw = mark => imageList(map[mark] && map[mark].val);
-  const images = mark => imageList(preview[mark]);
   const contacts = [];
   if (Array.isArray(map.contacts && map.contacts.val)) {
     map.contacts.val.forEach(item => {
@@ -191,14 +190,12 @@ function userProfile(row) {
     // 姓名与手机号是审核时的核对依据；客服拿到的手机号在服务端已打码。
     name: plainText(row && row.USER_NAME) || '无',
     mobile: plainText(row && row.USER_MOBILE) || '无',
-    // 待审核用户：客服可只读核对学号与学生证（图片已由服务端换成短期链接）。
+    // 待审核用户的学号可供客服只读核对。
     audit: row && row.USER_AUDIT && typeof row.USER_AUDIT === 'object'
-      ? { studentId: plainText(row.USER_AUDIT.studentId) || '无', studentCard: imageList(row.USER_AUDIT.studentCard), error: row.USER_AUDIT.error || '' }
+      ? { studentId: plainText(row.USER_AUDIT.studentId) || '无' }
       : null,
     roleTime: role ? time(base.USER_ROLE_TIME) : '—',
     registers: REGISTER_FIELDS.map(([mark, label]) => ({ key: mark, label, value: text(mark) || '无' })),
-    studentCard: images('studentCard'),
-    studentCardNote: raw('studentCard').length > 0 && !images('studentCard').length ? previewError : '',
     disclaimer: map.disclaimer ? (map.disclaimer.val === true ? '已同意' : '未同意') : '未同意',
     contacts, addresses, others, settlement: settlementOf(row && row.USER_SETTLEMENT)
   };
@@ -266,7 +263,7 @@ function changed(page) {
   }
 }
 function confirm(title, content) {
-  return new Promise(resolve => wx.showModal({ title, content, confirmText: '确认提交', confirmColor: '#397bc8', success: result => resolve(!!result.confirm), fail: () => resolve(false) }));
+  return new Promise(resolve => Dialog.showModal({ title, content, confirmText: '确认提交', confirmColor: '#397bc8', success: result => resolve(!!result.confirm), fail: () => resolve(false) }));
 }
 function summary(data) {
   const total = Number(data.total || 0);

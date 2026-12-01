@@ -1,3 +1,4 @@
+const Dialog = require('../../../../../../helper/dialog_helper.js');
 const UI = require('../../../../biz/admin_console_biz.js');
 const Admin = require('../../../../../../comm/biz/admin_biz.js');
 const cloudHelper = require('../../../../../../helper/cloud_helper.js');
@@ -56,7 +57,7 @@ Page({
       // 顺手做一张带码的小程序码：客服扫码直接落到开通页，连这 8 位都不用输
       const qrUrl = await this._inviteQr(data.code);
       wx.hideLoading();
-      wx.showModal({
+      Dialog.showModal({
         title: '客服邀请码',
         content: data.code + '\n有效期至 ' + data.expiresAt
           + (qrUrl ? '\n点「二维码」可以直接转发给客服，扫码即进开通页' : ''),
@@ -70,7 +71,7 @@ Page({
       });
     } catch (error) {
       wx.hideLoading();
-      wx.showModal({ title: '生成失败', content: (error && (error.msg || error.message)) || '网络异常，请重试', showCancel: false });
+      Dialog.showModal({ title: '生成失败', content: (error && (error.msg || error.message)) || '网络异常，请重试', showCancel: false });
     }
   },
   // 二维码只是锦上添花：没发布、openapi 不可用时退回纯文本邀请码，不挡住开通。

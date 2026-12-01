@@ -36,7 +36,12 @@
       <text class="profile-field-label">专业名称</text>
       <input class="profile-field-input" value="{{profileSub}}" maxlength="80" placeholder="请输入专业名称" bindinput="bindProfileFieldInput" data-field="profileSub" />
     </view>
-    <view id="guide-studentId" class="{{guideField === 'studentId' ? 'form-guide-invalid' : ''}} profile-field"><view wx:if="{{guideField === 'studentId'}}" class="form-guide-message">{{guideMessage}}</view><text class="profile-field-label">学号</text><input class="profile-field-input" value="{{profileStudentId}}" maxlength="20" placeholder="请输入学号（6-20位字母或数字）" bindinput="bindProfileFieldInput" data-field="profileStudentId" /></view>
+    <view id="guide-studentId" class="{{guideField === 'studentId' ? 'form-guide-invalid' : ''}} profile-field profile-student-id-field">
+      <view wx:if="{{guideField === 'studentId'}}" class="form-guide-message">{{guideMessage}}</view>
+      <text class="profile-field-label">学号</text>
+      <input class="profile-field-input" type="number" value="{{profileStudentId}}" maxlength="12" placeholder="学号须为12位数字" aria-label="学号须为12位数字" bindinput="bindProfileFieldInput" data-field="profileStudentId" />
+      <view class="profile-field-note profile-student-id-note">请如实填写本人 12 位真实学号；如填写不规范或虚构信息，经人工复核查实后，平台将暂停或停止该账号的小程序使用权限。</view>
+    </view>
     <view id="guide-campus" class="{{guideField === 'campus' ? 'form-guide-invalid' : ''}} profile-campus-control {{campus ? 'profile-campus-selected' : ''}}" bindtap="bindOpenCampusPicker" hover-class="profile-campus-pressed" role="button" aria-label="{{profileCampusFixed ? '查看校区' : '选择所在校区'}}"><view wx:if="{{guideField === 'campus'}}" class="form-guide-message">{{guideMessage}}</view><view><view class="profile-field-label">所在校区</view><view class="profile-campus-value">{{campus || '请选择所在校区'}}</view></view><view class="profile-campus-action">{{profileCampusFixed ? '查看校区' : campus ? '更换' : '选择'}}<text class="icon-right"></text></view></view>
   </view>
   <view wx:if="{{!campus}}" class="profile-required-hint">请选择所在校区后再保存</view>

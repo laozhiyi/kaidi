@@ -13,6 +13,8 @@
       <text wx:for="{{overdueChips}}" wx:key="*this" class="mp-overdue-chip {{overdueReason === item ? 'mp-overdue-chip-active' : ''}}" bindtap="bindOverdueChip" data-reason="{{item}}">{{item}}</text>
     </view>
     <textarea class="mp-overdue-input" placeholder="请说明超时理由，提交后将同步通知发布者（必填）" value="{{overdueReason}}" bindinput="bindOverdueInput" maxlength="300" disabled="{{submitting}}" />
+    <picker mode="date" value="{{overdueDate}}" bindchange="bindOverdueDate" disabled="{{submitting}}"><view class="mp-overdue-chip">{{overdueDate || '选择预计到达日期'}}</view></picker>
+    <picker mode="time" value="{{overdueTime}}" bindchange="bindOverdueTime" disabled="{{submitting}}"><view class="mp-overdue-chip">{{overdueTime || '选择预计到达时间'}}</view></picker>
     <view class="mp-overdue-actions">
       <button class="mp-overdue-btn mp-overdue-btn-main" bindtap="bindSubmitOverdue" loading="{{submitting}}" disabled="{{submitting}}">提交超时说明</button>
       <button class="mp-overdue-btn mp-overdue-btn-sub" bindtap="bindOpen" disabled="{{submitting}}">查看订单</button>

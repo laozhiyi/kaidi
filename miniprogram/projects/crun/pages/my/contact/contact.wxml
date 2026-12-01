@@ -6,3 +6,4 @@
   </view><view wx:if="{{loadError}}" class="profile-save-error">{{loadError}}<button class="profile-retry" bindtap="bindRetryLoad">重新加载</button></view><view wx:if="{{saveError}}" class="profile-save-error">{{saveError}}</view><view class="tab-bar-placeholder"></view>
 </view>
 <message-popup />
+<app-dialog id="app-dialog" />

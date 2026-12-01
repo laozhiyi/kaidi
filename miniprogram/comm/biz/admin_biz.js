@@ -4,6 +4,7 @@
  * Date: 2020-11-14 07:48:00 
  */
 
+const Dialog = require('../../helper/dialog_helper.js');
 const BaseBiz = require('./base_biz.js');
 const cacheHelper = require('../../helper/cache_helper.js');
 const cloudHelper = require('../../helper/cloud_helper.js');
@@ -200,7 +201,7 @@ class AdminBiz extends BaseBiz {
 
 		let admin = cacheHelper.get(constants.CACHE_ADMIN);
 		if (!admin) {
-			return wx.showModal({
+			Dialog.showModal({
 				title: '',
 				content: '登录已过期，请重新登录',
 				showCancel: false,
@@ -211,12 +212,13 @@ class AdminBiz extends BaseBiz {
 					});
 					return false;
 				}
-			});
+			}, that);
+			return false;
 
 		}
 
 		if (isSuper && admin.type != 1) {
-			return wx.showModal({
+			Dialog.showModal({
 				title: '',
 				content: '此功能需要超级管理员操作',
 				showCancel: false,
@@ -227,7 +229,8 @@ class AdminBiz extends BaseBiz {
 					});
 					return false;
 				}
-			});
+			}, that);
+			return false;
 		}
 
 		that.setData({

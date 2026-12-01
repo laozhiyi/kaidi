@@ -10,3 +10,4 @@
 	<view bindtap="url" data-type="back" class="return">不保存,返回</view>
 	<view bindtap="bindSaveTap" class="save">保存</view>
 </view>
+<app-dialog id="app-dialog" />

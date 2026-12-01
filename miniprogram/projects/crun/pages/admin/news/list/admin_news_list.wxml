@@ -11,3 +11,4 @@
   </view>
   <include src="../../catalog_footer.wxml" />
 </view>
+<app-dialog id="app-dialog" />

@@ -10,6 +10,9 @@
   },
   "indexes": [
     {"collection":"bx_payment","name":"payment_due","scope":"system","fields":[["state","asc"],["nextCheckAt","asc"]],"purpose":"定时核对支付、退款与商家转账结果"},
+    {"collection":"bx_payment","name":"payment_refund_due","scope":"system","fields":[["state","asc"],["refundDueAt","asc"],["nextCheckAt","asc"]],"purpose":"按等待时长优先核对退款"},
+    {"collection":"bx_payment","name":"campus_payment_due","scope":"campus","fields":[["state","asc"],["nextCheckAt","asc"]],"purpose":"手动维护只核对所选校区资金"},
+    {"collection":"bx_payment","name":"campus_payment_refund_due","scope":"campus","fields":[["state","asc"],["refundDueAt","asc"],["nextCheckAt","asc"]],"purpose":"手动维护优先核对所选校区退款"},
     {"collection":"bx_mail","name":"account_pending_earnings","scope":"system","access":"account_lifecycle","fields":[["MAIL_ACCEPT_USER_ID","asc"],["MAIL_STATUS","asc"],["MAIL_EARNINGS_STATUS","asc"]],"purpose":"注销前核对未领取的跑腿报酬"},
     {"collection":"bx_mail","name":"account_pending_refund","scope":"system","access":"account_lifecycle","fields":[["MAIL_USER_ID","asc"],["MAIL_STATUS","asc"],["MAIL_PAY_STATUS","asc"]],"purpose":"注销前核对取消订单的退款状态"},
     {"collection":"bx_school","name":"school_directory","scope":"system","fields":[["_id","asc"]],"purpose":"公开与后台学校元数据目录"},
@@ -23,6 +26,7 @@
     {"collection":"bx_user","name":"account_profile_cleanup","scope":"system","access":"account_lifecycle","fields":[["USER_MINI_OPENID","asc"]],"purpose":"仅账户注销按可信身份清理所有学校资料；日常资料读取仍限定学校"},
     {"collection":"bx_identity_unique","name":"account_identity_cleanup","scope":"system","access":"account_lifecycle","fields":[["userId","asc"]],"purpose":"仅账户注销清理所有学校手机号绑定"},
     {"collection":"bx_mail","name":"account_posted_orders","scope":"system","fields":[["MAIL_USER_ID","asc"],["MAIL_STATUS","asc"]],"purpose":"注销跨校核验未完成发单及处理终态订单；两个终态排除条件须验证"},
+    {"collection":"bx_mail","name":"account_overdue_penalty_history","scope":"system","fields":[["MAIL_OVERDUE_PENALTY_RIDERS","asc"],["_id","asc"]],"purpose":"换骑手后按原骑手查询和注销匿名化历史超时扣分"},
     {"collection":"bx_mail","name":"account_accepted_orders","scope":"system","fields":[["MAIL_ACCEPT_USER_ID","asc"],["MAIL_STATUS","asc"]],"purpose":"注销跨校核验未完成接单及处理终态订单"},
     {"collection":"bx_fav","name":"account_fav_cleanup","scope":"system","fields":[["FAV_USER_ID","asc"]],"purpose":"注销清理个人收藏"},
     {"collection":"bx_notification","name":"account_notification_cleanup","scope":"system","fields":[["userId","asc"]],"purpose":"注销清理个人通知"},
@@ -77,6 +81,7 @@
     {"collection":"bx_feedback","name":"campus_my_feedback","scope":"campus","fields":[["FB_USER_ID","asc"],["FB_ADD_TIME","desc"],["_id","desc"]],"purpose":"我的申诉"},
     {"collection":"bx_feedback","name":"campus_admin_feedback","scope":"campus","fields":[["FB_ADD_TIME","desc"],["_id","desc"]],"purpose":"后台申诉"},
     {"collection":"bx_feedback","name":"campus_feedback_status","scope":"campus","fields":[["FB_STATUS","asc"],["FB_ADD_TIME","desc"],["_id","desc"]],"purpose":"后台按处理状态筛选"},
+    {"collection":"bx_feedback","name":"campus_order_pending_complaint","scope":"campus","fields":[["FB_ORDER_ID","asc"],["FB_TYPE","asc"],["FB_STATUS","asc"]],"purpose":"自动评价前核对关联订单待处理投诉"},
     {"collection":"bx_order_review","name":"campus_review_order","scope":"campus","fields":[["REVIEW_FROM_USER_ID","asc"],["REVIEW_ORDER_ID","asc"]],"purpose":"订单是否已评价"},
     {"collection":"bx_order_review","name":"campus_reviews_sent","scope":"campus","fields":[["REVIEW_FROM_USER_ID","asc"],["REVIEW_ADD_TIME","desc"],["_id","desc"]],"purpose":"我发出的评价"},
     {"collection":"bx_order_review","name":"campus_reviews_received","scope":"campus","fields":[["REVIEW_TO_USER_ID","asc"],["REVIEW_ADD_TIME","desc"],["_id","desc"]],"purpose":"收到的评价及信誉分聚合"},
@@ -84,6 +89,7 @@
     {"collection":"bx_invite","name":"campus_invite_code","scope":"campus","fields":[["INV_CODE","asc"]],"purpose":"校区邀请码读取"},
     {"collection":"bx_invite","name":"campus_invite_accept","scope":"campus","fields":[["INV_ACCEPT_USER_ID","asc"]],"purpose":"受邀人记录"},
     {"collection":"bx_mail","name":"worker_expiry","scope":"system","fields":[["MAIL_STATUS","asc"],["MAIL_PAYMENT_MODE","asc"],["MAIL_END_TIME","asc"],["_id","asc"]],"purpose":"独立订单任务全校扫描；tenantRetired != true、MAIL_ADMIN_DELETED != true 为额外过滤，须核验实际扫描/返回比"},
+    {"collection":"bx_mail","name":"worker_supplement_expiry","scope":"system","fields":[["MAIL_STATUS","asc"],["MAIL_PRICE_ADJUST.status","asc"],["MAIL_PRICE_ADJUST.respondedAt","asc"],["_id","asc"]],"purpose":"扫描待支付并已超过补差价支付时限的订单"},
     {"collection":"bx_mail","name":"worker_overdue","scope":"system","fields":[["MAIL_STATUS","asc"],["MAIL_DUE_TIME","asc"],["_id","asc"]],"purpose":"独立履约提醒；due > 0、overdue flag、状态 in 和 MAIL_ADMIN_DELETED != true 须核验实际扫描/返回比"},
     {"collection":"bx_mail","name":"worker_auto_confirm","scope":"system","fields":[["MAIL_STATUS","asc"],["MAIL_DELIVERED_TIME","asc"],["_id","asc"]],"purpose":"送达满 8 小时自动确认收货；deliveredTime > 0、状态 = 2 和 MAIL_ADMIN_DELETED != true 须核验实际扫描/返回比"},
     {"collection":"bx_mail","name":"worker_auto_review","scope":"system","fields":[["MAIL_STATUS","asc"],["MAIL_OVER_TIME","asc"],["_id","asc"]],"purpose":"完成满 12 小时未评价自动好评；overTime > 0、接单人非空、任一方未评价和 MAIL_ADMIN_DELETED != true 须核验实际扫描/返回比"},
@@ -94,7 +100,7 @@
   ],
   "workerShardAlternatives": {
     "description": "仅启用 WORKER_SHARD 时使用；在相应 system 索引的 _pid 后插入 workerShard asc。全部16个分片须覆盖；勿与全量扫描器同时部署。",
-    "baseIndexes": ["worker_expiry", "worker_overdue", "worker_auto_confirm", "worker_auto_review", "worker_notifications"]
+    "baseIndexes": ["worker_expiry", "worker_supplement_expiry", "worker_overdue", "worker_auto_confirm", "worker_auto_review", "worker_notifications"]
   },
   "migrationScan": {
     "description": "维护窗口的 system 迁移/核验扫描使用 _pid asc, _id asc；如执行计划需要，按实际迁移集合临时建立。保留历史业务索引，回滚验收前不删除。",

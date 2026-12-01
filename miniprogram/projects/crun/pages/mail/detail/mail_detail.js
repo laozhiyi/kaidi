@@ -1,3 +1,4 @@
+const Dialog = require('../../../../../helper/dialog_helper.js');
 const MailUI = require('../../../biz/mail_ui_biz.js');
 const Ops = require('../../../biz/operations_biz.js');
 const Favorites = require('../../../biz/order_fav_biz.js');
@@ -92,6 +93,9 @@ Page({
                 MAIL_MEDIA_ERROR: mail.MAIL_MEDIA_ERROR || '',
                 MAIL_DELIVERY_PROOF: mail.MAIL_DELIVERY_PROOF || null,
                 MAIL_EXCEPTION: mail.MAIL_EXCEPTION || null,
+                MAIL_GOODS_PURCHASE: mail.MAIL_GOODS_PURCHASE || null,
+                MAIL_PAYMENT_MODE: mail.MAIL_PAYMENT_MODE,
+                MAIL_EARNINGS_STATUS: mail.MAIL_EARNINGS_STATUS,
                 overdue: !!mail.overdue,
 				MAIL_CATE_NAME: mail.MAIL_CATE_NAME || '',
 				MAIL_USER_NAME: mail.MAIL_USER_NAME || obj.poster || '匿名用户',
@@ -161,12 +165,14 @@ Page({
  bindBackOrders() { if (typeof wx.setStorageSync === 'function') wx.setStorageSync('crun-order-tab', 0); wx.switchTab({ url: '/projects/crun/pages/order/index/order_index' }); },
  bindServiceHelpTap() { const mail = this.data.mail; require('../../../biz/customer_service_biz.js').openCustomerService(mail && (mail.mypost || mail.myaccept) ? this.data.id : ''); },
  bindCopyOrderTap() { const mail = this.data.mail; if (mail) wx.setClipboardData({ data: String(mail.MAIL_ID || mail._id) }); },
- bindNoticeTap() { if(this.data.mail && (this.data.mail.MAIL_PAYMENT_MODE === 'wechat' || this.data.mail.MAIL_PAYMENT_MODE === 'adapay')) return wx.showModal({title:'微信支付说明',content:'跑腿费已通过平台微信支付收取，请勿重复向发布者收取跑腿费。',showCancel:false}); wx.showModal({ title: '结算核对说明', content: '本单结算方式待核对，请通过「我的 · 意见反馈」核对支付与退款记录，勿重复向对方转账。', showCancel: false, confirmText: '我知道了' }); },
+ bindNoticeTap() { if(this.data.mail && (this.data.mail.MAIL_PAYMENT_MODE === 'wechat' || this.data.mail.MAIL_PAYMENT_MODE === 'adapay')) return Dialog.showModal({title:'微信支付说明',content:'跑腿费已通过平台微信支付收取，请勿重复向发布者收取跑腿费。',showCancel:false}); Dialog.showModal({ title: '结算核对说明', content: '本单结算方式待核对，请通过「我的 · 意见反馈」核对支付与退款记录，勿重复向对方转账。', showCancel: false, confirmText: '我知道了' }); },
  bindManageTap() { if (this.data.detailUI && this.data.detailUI.participant) replaceOrNavigate('../my_detail/mail_my_detail?id=' + encodeURIComponent(this.data.id)); },
  // 价格协商与跨驿站改址按钮只在「我的订单详情」中渲染；公共详情页统一转去处理。
  bindPriceRespond() { return this.bindManageTap(); },
  bindPaySupplementTap() { return this.bindManageTap(); },
  bindModifyRespond() { return this.bindManageTap(); },
+ bindRequestLocationTap() { return this.bindManageTap(); },
+ bindConfirmGoodsPaymentTap() { return this.bindManageTap(); },
  bindOpenPriceSheet() { return this.bindManageTap(); },
  bindPanel() { return this.bindManageTap(); },
  async bindAcceptTap() {
@@ -186,7 +192,9 @@ Page({
     if (typeof console.info === 'function') console.info('[order-accept]', { entry: 'detail', stage: 'qualification_stopped', visible: !!this._visible });
     return;
    }
-   const confirm = await pageHelper.showConfirm('确认接单后请按订单要求尽快取件或购买，是否继续？');
+   const confirm = await pageHelper.showConfirm(mail.MAIL_PAYMENT_MODE === 'wechat'
+    ? '请按订单要求取件或购买。订单完成后，请留意微信收款通知，并在订单详情于截止前确认收款。是否接单？'
+    : '确认接单后请按订单要求尽快取件或购买，是否继续？');
    if (!confirm || !this._visible) return;
    this.setData({ acceptProgress: '正在提交接单，请稍候…' });
    if (typeof console.info === 'function') console.info('[order-accept]', { entry: 'detail', stage: 'submitting' });
@@ -211,6 +219,10 @@ Page({
  bindCallTap() { const ui = this.data.detailUI; if (ui && ui.participant && ui.phone) wx.makePhoneCall({ phoneNumber: String(ui.phone) }); },
  bindCopySecondaryContactTap() { const ui = this.data.detailUI; if (ui && ui.secondaryContact) wx.setClipboardData({ data: ui.secondaryContact }); },
  bindCopyCodeTap(e) { const mail = this.data.mail; if (!mail || !mail.canSeeCode) return; const index = e && e.currentTarget.dataset.index; const item = index != null && this.data.detailUI && this.data.detailUI.pickupItems[index]; const code = index != null ? item && item.code : mail.code; if (code) wx.setClipboardData({ data: String(code) }); },
+ bindPreviewEvidence(e) {
+  const url = e.currentTarget.dataset.url, media = this.data.mail && this.data.mail.MAIL_MEDIA;
+  if (media && [...(media.priceProof || []), ...(media.correctedPickup || [])].includes(url)) wx.previewImage({ current:url, urls:[url] });
+ },
  bindPreviewImageTap(e) { const mail = this.data.mail; if (!mail || !mail.canSeeCode) return; const { url, group } = e.currentTarget.dataset; const urls = mail.MAIL_MEDIA && mail.MAIL_MEDIA[group] || []; if (url && urls.includes(url)) wx.previewImage({ urls, current: url }); },
 
 	url: function (e) {

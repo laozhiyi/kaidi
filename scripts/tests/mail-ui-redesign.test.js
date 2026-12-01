@@ -92,7 +92,7 @@ test('detail primary actions depend on actual order role and status, never on pa
  const cases = [[0, 'poster', 'edit'], [1, 'rider', 'pickup'], [4, 'rider', 'deliver'], [4, 'poster', 'contact'], [2, 'poster', 'confirm'], [2, 'rider', 'remind'], [3, 'rider', 'contact'], [9, 'poster', 'done'], [9, 'rider', 'done'], [99, 'public', 'orders']];
  for (const [status, role, action] of cases) {
   const mail = { ...base, MAIL_STATUS: status, mypost: role === 'poster', myaccept: role === 'rider', acceptUser: { USER_NAME: '小陈', USER_MOBILE: '13900000000' } };
-  const ui = UI.detail(mail, now); assert.equal(ui.primary, action); assert.equal(ui.canCancel, role === 'poster' && status === 0 || role === 'rider' && status === 1); assert.equal(ui.canException, role !== 'public' && [1, 2, 4].includes(status));
+  const ui = UI.detail(mail, now); assert.equal(ui.primary, action); assert.equal(ui.canCancel, role === 'poster' && status === 0 || role === 'rider' && status === 1);
   if ([2, 4].includes(status) && role !== 'public') assert.equal(ui.canCancel, false);
   if (status === 9 && role !== 'public') assert.equal(ui.primaryLabel, role === 'poster' ? '已收货' : '已送达');
  }
@@ -151,23 +151,38 @@ test('exception applicant confirms resume or cancel before submitting', async ()
  assert.equal(command.route, 'mail/resolve_exception'); assert.equal(command.params.resolution, 'resume');
 });
 test('more menu filters mutations by role/state, and cancellation is never performed without confirmation', async () => {
- let sheet, modal, commands = 0;
- const p = page('my_detail/mail_my_detail.js', { command: async () => commands++ }, { showActionSheet: p => sheet = p, showModal: p => { modal = p; p.success({ confirm: false }); } });
- p.setData({ mail: base, loading: false, detailUI: UI.detail({ ...base, mypost: true }, now) });
+ let sheet, modal, commands = 0, navigation;
+ const p = page('my_detail/mail_my_detail.js', { command: async () => commands++ }, { navigateTo: options => { navigation = options.url; },
+  showActionSheet: p => sheet = p, showModal: p => { modal = p; p.success({ confirm: false }); } });
+ p.setData({ id: base._id, mail: base, loading: false, detailUI: UI.detail({ ...base, mypost: true }, now) });
  p.bindMoreTap(); assert.ok(sheet.itemList.includes('取消订单')); assert.ok(!sheet.itemList.includes('订单异常'));
  sheet.success({ tapIndex: 0 }); await new Promise(resolve => setImmediate(resolve)); assert.ok(modal.title.includes('取消')); assert.equal(commands, 0);
- p.setData({ detailUI: UI.detail({ ...base, myaccept: true, MAIL_STATUS: 1 }, now) }); p.bindMoreTap(); assert.ok(sheet.itemList.includes('订单异常')); assert.ok(sheet.itemList.includes('取消订单'));
- p.setData({ detailUI: UI.detail({ ...base, myaccept: true, MAIL_STATUS: 4 }, now) }); sheet = null; p.bindMoreTap(); assert.ok(sheet.itemList.includes('订单异常')); assert.ok(!sheet.itemList.includes('取消订单'));
+ for (const [status, role] of [[1, 'myaccept'], [4, 'myaccept'], [2, 'mypost']]) {
+  const mail = { ...base, [role]: true, MAIL_STATUS: status };
+  p.setData({ mail, detailUI: UI.detail(mail, now) });
+  p.bindMoreTap();
+  assert.ok(!sheet.itemList.some(label => /异常|未收到/.test(label)));
+  assert.equal(sheet.itemList.includes('释放订单（个人原因）'), status === 1);
+  sheet.success({ tapIndex: sheet.itemList.indexOf('意见反馈') });
+  assert.match(navigation, /feedback_index\?orderId=order$/);
+  p.bindPanel({ currentTarget: { dataset: { action: 'exception' } } });
+  await p.perform('exception');
+  assert.equal(commands, 0);
+ }
+ const legacy = { ...base, myaccept: true, MAIL_STATUS: 3, MAIL_EXCEPTION: { reason: '取件码错误' }, MAIL_EXCEPTION_CAN_RESOLVE: true };
+ p.setData({ mail: legacy, detailUI: UI.detail(legacy, now) });
+ p.bindMoreTap();
+ assert.ok(sheet.itemList.includes('处理异常订单'));
  assert.equal(p.data.panel, '');
  p.setData({ detailUI: UI.detail(base, now) }); sheet = null; p.bindMoreTap(); assert.equal(sheet, null);
 });
-test('delivery sheet requires a note and a photo, ignores unsupported actions and caps attachments at ten', async () => {
+test('delivery sheet requires location and a photo, ignores unsupported actions and caps attachments at ten', async () => {
  const errors = [], requests = [], p = page('my_detail/mail_my_detail.js', { error: e => errors.push(e.message) }, { chooseMedia: options => requests.push(options) });
  p.setData({ loading: false, detailUI: UI.detail({ ...base, myaccept: true, MAIL_STATUS: 4 }, now) });
  p.bindPanel({ currentTarget: { dataset: { action: 'cancel' } } }); assert.equal(p.data.panel, '');
  p.bindPanel({ currentTarget: { dataset: { action: 'deliver' } } }); assert.equal(p.data.panel, 'deliver');
  assert.equal(p.data.deliveryMode, 'place');
- await p.bindSubmitPanel(); p.setData({ note: '放在门口' }); await p.bindSubmitPanel(); assert.equal(errors.length, 2); assert.match(errors[1], /照片/);
+ await p.bindSubmitPanel(); p.setData({ building:'2号楼', floor:'3楼', landmark:'楼梯口' }); await p.bindSubmitPanel(); assert.equal(errors.length, 2); assert.match(errors[0], /楼栋/); assert.match(errors[1], /照片/);
  p.setData({ images: ['a','b','c','d','e','f'] }); p.bindImages(); assert.equal(requests[0].count, 4);
  p.setData({ images: ['a','b','c','d','e','f','g','h','i','j'] }); p.bindImages(); assert.equal(requests.length, 1);
 });

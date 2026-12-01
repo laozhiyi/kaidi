@@ -32,6 +32,11 @@ function anonymize(name, row, userId, replacement) {
       next.MAIL_FORMS = (row.MAIL_FORMS || []).filter(field => !privateMarks.has(field.mark));
     }
     if (own('MAIL_ACCEPT_USER_ID')) { next.MAIL_ACCEPT_USER_NAME = '已注销用户'; next.MAIL_ACCEPT_PAY_PIC = ''; }
+    if (next.MAIL_OVERDUE_PENALTY?.riderId === userId) next.MAIL_OVERDUE_PENALTY = { ...next.MAIL_OVERDUE_PENALTY, riderId:replacement };
+    if (Array.isArray(next.MAIL_OVERDUE_PENALTY_HISTORY)) {
+      next.MAIL_OVERDUE_PENALTY_HISTORY = next.MAIL_OVERDUE_PENALTY_HISTORY.map(item => item.riderId === userId ? { ...item, riderId:replacement } : item);
+    }
+    if (Array.isArray(next.MAIL_OVERDUE_PENALTY_RIDERS)) next.MAIL_OVERDUE_PENALTY_RIDERS = next.MAIL_OVERDUE_PENALTY_RIDERS.filter(id => id !== userId);
     next.MAIL_HISTORY = (row.MAIL_HISTORY || []).map(event => ({ ...event, note: '' }));
     next.MAIL_EXCEPTION = null; next.MAIL_DELIVERY_PROOF = null;
     next.MAIL_ADD_IP = ''; next.MAIL_EDIT_IP = '';
@@ -69,11 +74,20 @@ async function clean(claim, options = {}) {
         const state = await store.get(tx, 'account_session', id);
         if (!state || state.status !== 'deleting' || state.cancelId !== claim.cancelId) return null;
         const cmd = store.database().command;
+        const owners = fields.map(field => ({ [field]: claim.userId }));
+        if (name === 'mail') owners.push({ MAIL_OVERDUE_PENALTY_RIDERS: cmd.in([claim.userId]) });
         const rows = await tx.collection(store.collection(name)).where(cmd.and([
-          { _pid: 'crun' }, cmd.or(fields.map(field => ({ [field]: claim.userId })))
+          { _pid: 'crun' }, cmd.or(owners)
         ])).limit(batchSize).get();
         let moreEvents = false;
         for (const row of rows.data) {
+          if (name === 'mail' && row.MAIL_USER_ID !== claim.userId && row.MAIL_ACCEPT_USER_ID !== claim.userId) {
+            await store.set(tx, name, row._id, {
+              ...row, MAIL_OVERDUE_PENALTY_RIDERS: (row.MAIL_OVERDUE_PENALTY_RIDERS || []).filter(id => id !== claim.userId),
+              MAIL_OVERDUE_PENALTY_HISTORY: (row.MAIL_OVERDUE_PENALTY_HISTORY || []).map(item => item.riderId === claim.userId ? { ...item, riderId:replacement } : item)
+            });
+            continue;
+          }
           await files.enqueue(tx, claim, name, row);
           if (DELETE.some(([collection]) => collection === name)) await tx.collection(store.collection(name)).doc(row._id).remove();
           else if (name === 'invite') {

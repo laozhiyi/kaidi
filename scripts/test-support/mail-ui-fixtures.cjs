@@ -30,7 +30,7 @@ function detailFixture(name, status, role, patch = {}, progressExpected) {
  const pending = ['待发布', '待接单', serviceType === 'buy' ? '待购买' : '待取件', '待送达', '待完成'];
  return { name, page: role === 'public' ? 'detail/mail_detail' : 'my_detail/mail_my_detail', expected: detailUI.title,
   present: [order.MAIL_OBJ.address1,order.MAIL_OBJ.campus + ' · ' + order.MAIL_OBJ.address2,...(role === 'public' ? [] : ['订单信息',order.MAIL_ID,...(serviceType === 'take' ? ['取件凭证', ...order.MAIL_OBJ.code.split('\n')] : serviceType === 'send' ? ['物品与交接信息'] : []),...(role === 'poster' ? ['订单动态'] : [])])],
-  absent: role === 'public' ? ['PRIVATE_CONTACT_NAME','PRIVATE_PHONE','PRIVATE_SECOND_CONTACT','PRIVATE_CODE','PRIVATE_PICKUP_IMAGE','PRIVATE_NOTE','PRIVATE_PROOF','PRIVATE_EXCEPTION','PRIVATE_HISTORY','取件凭证','订单信息','订单动态',order.MAIL_ID,'接单后可查看详细地址'] : role === 'rider' ? ['PRIVATE_HISTORY','订单动态'] : [],
+  absent: ['bindMissingDeliveryTap', '报告未收到并暂停结算', '反馈配送异常', ...(role === 'public' ? ['PRIVATE_CONTACT_NAME','PRIVATE_PHONE','PRIVATE_SECOND_CONTACT','PRIVATE_CODE','PRIVATE_PICKUP_IMAGE','PRIVATE_NOTE','PRIVATE_PROOF','PRIVATE_EXCEPTION','PRIVATE_HISTORY','取件凭证','订单信息','订单动态',order.MAIL_ID,'接单后可查看详细地址'] : role === 'rider' ? ['PRIVATE_HISTORY','订单动态'] : [])],
   progressExpected: progressExpected || { labels: stage < 0 ? [] : labels.map((label, index) => index <= stage ? label : pending[index]), done: stage < 0 ? [] : labels.map((_, index) => index <= stage), current: stage },
   data: { isLoad: true, loading: false, id: order._id, mail: { ...order, canAccept: role === 'public' && status === 0, canSeeCode: role !== 'public' }, detailUI } };
 }
@@ -66,7 +66,8 @@ function scenarios() {
  const media = detailFixture('detail-media', 2, 'poster', { MAIL_MEDIA: { pickup: [image,image], proof: [image], exception: [] } }); fixtures.push(media);
  const attached = detailFixture('detail-attached-sheet', 4, 'rider'); attached.data.panel = 'deliver'; attached.data.note = '已放到门口，请及时查收。'; attached.data.images = [image,image]; fixtures.push(attached);
  const sheet = detailFixture('detail-delivery-sheet', 4, 'rider'); sheet.data.panel = 'deliver'; fixtures.push(sheet);
- const exception = detailFixture('detail-exception-sheet', 1, 'rider'); exception.data.panel = 'exception'; fixtures.push(exception);
+ const exception = fixtures.find(item => item.name === 'detail-exception');
+ exception.present.push('取件码错误', '驿站提示取件码不匹配，请发布者核对快递短信。');
  const proofId = 'cloud://fixture/private-evidence/rider/proof.png';
  const proof = { note: '已放到正确的201室门口，请及时收取。', images: [proofId], at: now, updatedAt: now + 60000 };
  for (const [role, status] of [['rider', 2], ['rider', 3], ['rider', 9], ['rider', 99], ['poster', 2], ['public', 2]]) {

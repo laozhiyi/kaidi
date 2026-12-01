@@ -346,11 +346,13 @@ test('message-popup shows direct overdue explanation dialog for overdue notifica
 
   popup.bindOverdueChip({ currentTarget: { dataset: { reason: '驿站排队较久' } } });
   assert.equal(popup.data.overdueReason, '驿站排队较久');
+  popup.bindOverdueDate({ detail: { value:'2026-12-02' } });
+  popup.bindOverdueTime({ detail: { value:'12:20' } });
   await popup.bindSubmitOverdue();
   await tick();
 
   assert.equal(callsFor(h, 'mail/overdue_reason').length, 1);
-  assert.deepEqual(callsFor(h, 'mail/overdue_reason')[0].params, { id: 'ord_od', reason: '驿站排队较久' });
+  assert.deepEqual(callsFor(h, 'mail/overdue_reason')[0].params, { id: 'ord_od', reason: '驿站排队较久', eta:'2026-12-02 12:20' });
   assert.deepEqual(callsFor(h, 'operations/read')[0].params, { id: 'od1', kind: 'notification' });
   assert.equal(popup.data.visible, false);
 

@@ -78,3 +78,4 @@
   <template is="menuTpl" data="{{curMenu:'my_index',returnHome:false}}" />
 </block>
 <message-popup />
+<app-dialog id="app-dialog" />

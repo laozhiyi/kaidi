@@ -50,6 +50,22 @@ test('simultaneous acceptance has one winner and foreign-campus riders cannot pa
   assert.equal([...f.table('order_event').values()].filter(x=>x.action==='accept').length,1);
   assert.ok([...f.table('order_event').values()].every(x=>x.campusId===A.campusId));
 });
+test('closed campus shows only the original participants their existing orders',async()=>{
+  const f=await setup(),published=await publish(f),Mail=f.service('mail_service');
+  f.raw.db.command.aggregate.sum=value=>({$sum:value});
+  const mail=new Mail(), id=published._id;
+  await tenant.run(A,()=>mail.acceptMail('rider',id,{requestId:req('active-rider')}));
+  const disabled={...A,campus:{...A.campus,enabled:false}};
+  await tenant.run(disabled,async()=>{
+    assert.equal((await mail.viewMail('poster',id))._id,id);
+    assert.equal((await mail.viewMail('rider',id))._id,id);
+    assert.equal(await mail.viewMail('rider2',id),null);
+    await assert.rejects(mail.getMailList('rider2',{sortType:'wait'}),/本人存量订单/);
+    await mail.pickupMail('rider',id,{requestId:req('retained-pickup'),images:['cloud://proof/pickup']});
+  });
+  await tenant.run(B,()=>assert.rejects(mail.pickupMail('rider',id,{requestId:req('foreign-pickup'),images:['cloud://proof/pickup']}),/订单不存在/));
+  assert.equal(f.table('mail').get(id).MAIL_STATUS,4);
+});
 test('directory edits require live platform authority, preserve versions, and new campuses stay paused',async()=>{
   const f=await setup(),Tenant=f.service('tenant_service'),svc=new Tenant();
   await tenant.run(A,async()=>{
@@ -149,7 +165,7 @@ test('the feed endpoint returns only current-campus opaque revisions',async()=>{
 });
 test('super admins can update the shared school registration policy without school grants',async()=>{
   const f=await setup();f.table('school').get(A.schoolId).registrationReview=true;
-  const Passport=f.service('passport_service'),p={name:'新同学',mobile:'13900000009',pic:'cloud://test/avatar.png',agreements:{accepted:true,userVersion:'2026-11-27',privacyVersion:'2026-11-27'},forms:[{mark:'sex',val:'女'},{mark:'college',val:'计算机学院'},{mark:'sub',val:'软件工程'},{mark:'studentId',val:'20240001'},{mark:'studentCard',val:['cloud://test/student-card.png']},{mark:'disclaimer',val:true},{mark:'campus',val:B.campusName}]};
+  const Passport=f.service('passport_service'),p={name:'新同学',mobile:'13900000009',pic:'cloud://test/avatar.png',agreements:{accepted:true,userVersion:'2026-11-27',privacyVersion:'2026-11-27'},forms:[{mark:'sex',val:'女'},{mark:'college',val:'计算机学院'},{mark:'sub',val:'软件工程'},{mark:'studentId',val:'202400000001'},{mark:'disclaimer',val:true},{mark:'campus',val:B.campusName}]};
   await tenant.run(B,()=>new Passport().wechatIdentityLogin('new-user'));
   const result=await tenant.run(B,()=>new Passport().register('new-user',p));assert.equal(result.token.status,1);
   const same=await tenant.run(A,()=>new Passport().login('new-user'));assert.equal(same.token.status,1);

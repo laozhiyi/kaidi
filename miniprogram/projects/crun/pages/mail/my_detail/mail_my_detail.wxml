@@ -4,13 +4,20 @@
  <view wx:if="{{error}}" class="od-state"><view class="od-state-icon"><text class="icon-info"></text></view><view class="od-state-title">{{notFound ? '订单暂不可用' : '暂时无法加载'}}</view><view class="od-state-note">{{errorMessage}}</view><button wx:if="{{id}}" class="od-primary" bindtap="load" disabled="{{loading}}" loading="{{loading}}">重新加载</button><view class="od-state-link" bindtap="bindBackOrders">返回订单列表</view></view>
  <block wx:if="{{mail}}">
   <template is="mailDetailContent" data="{{mail: mail, ui: detailUI, actionDisabled: busy || loading || error, priceActions: true}}"/>
+  <view wx:if="{{mail.myaccept && mail.MAIL_PAYMENT_MODE === 'wechat' && mail.MAIL_STATUS === 9}}" class="od-card">
+   <view class="od-section-title">{{mail.MAIL_EARNINGS_STATUS === 'paid' ? '报酬已到账' : mail.MAIL_EARNINGS_STATUS === 'failed' ? '微信报酬未到账' : '微信报酬结算中'}}</view>
+   <view wx:if="{{earnings.confirm}}" class="od-caption">请于 {{earnings.deadlineText}} 前确认收款。</view>
+   <button wx:if="{{earnings.confirm}}" class="od-price-btn od-price-btn-main" bindtap="bindReceiveEarnings" disabled="{{busy}}">确认微信收款</button>
+   <button wx:if="{{earnings.retryAttempt}}" class="od-price-btn" bindtap="bindReissueEarnings" disabled="{{busy}}">核对原转账并重办</button>
+   <view wx:if="{{earnings.error}}" class="od-caption">暂时无法查询收款信息，请下拉刷新。</view>
+  </view>
   <view wx:if="{{configError}}" class="od-config-note">提醒配置暂不可用，不影响查看订单；下拉可重试。</view>
   <view class="od-footer od-footer-stack {{detailUI.status === 9 ? 'od-footer-done' : ''}}">
    <view wx:if="{{detailUI.receipt.visible}}" class="od-receipt-hint">{{detailUI.receipt.hint}}</view>
    <view class="od-footer-actions">
     <button class="od-footer-tool" bindtap="bindServiceHelpTap"><text class="icon-service"></text><text>{{serviceOpen ? '客服' : '反馈'}}</text></button>
     <button wx:if="{{detailUI.participant}}" class="od-footer-tool" bindtap="bindMoreTap" disabled="{{busy || loading || error}}"><text class="icon-more"></text><text>更多</text></button>
-    <button wx:if="{{!detailUI.receipt.visible || detailUI.primary !== 'confirm'}}" class="od-primary {{detailUI.receipt.visible ? 'od-secondary' : ''}} {{detailUI.status === 9 ? 'od-done' : ''}}" bindtap="bindPrimaryAction" disabled="{{busy || loading || error || detailUI.status === 9}}" loading="{{busy}}">{{detailUI.primaryLabel}}</button>
+    <button wx:if="{{!detailUI.receipt.visible || detailUI.primary !== 'confirm'}}" class="od-primary {{detailUI.receipt.visible ? 'od-secondary' : ''}} {{detailUI.status === 9 ? 'od-done' : ''}}" bindtap="bindPrimaryAction" disabled="{{busy || loading || error || detailUI.status === 9 || (detailUI.primary === 'pickup' && detailUI.priceAdjust.awaitingPayment)}}" loading="{{busy}}">{{detailUI.primaryLabel}}</button>
     <button wx:if="{{detailUI.receipt.visible}}" class="od-primary" bindtap="bindReceiptTap" disabled="{{busy || loading || error}}" loading="{{busy}}">确认收货</button>
    </view>
   </view>
@@ -26,13 +33,20 @@
    <view class="price-sheet-label price-sheet-reason-label">调价理由</view>
    <view class="price-sheet-chips"><text wx:for="{{priceReasons}}" wx:key="*this" class="price-sheet-chip {{priceReason === item ? 'price-sheet-chip-active' : ''}}" bindtap="bindPriceReasonChip" data-reason="{{item}}">{{item}}</text></view>
    <textarea class="od-textarea price-sheet-textarea" placeholder="说明实际情况，例如：实际是大件，约 8kg（必填）" value="{{priceReason}}" bindinput="bindPriceReasonInput" maxlength="100" disabled="{{busy}}"/>
+   <view class="od-upload-heading"><text>包裹凭证（选填）</text></view>
+   <view wx:if="{{priceImage || priceVideo}}" class="od-upload-grid">
+    <image wx:if="{{priceImage}}" class="od-upload-photo" src="{{priceImage}}" mode="aspectFill"/>
+    <text wx:else>已选视频</text>
+    <button class="od-secondary" bindtap="bindRemovePriceEvidence" disabled="{{busy}}">移除</button>
+   </view>
+   <button class="od-secondary" bindtap="bindPriceEvidence" disabled="{{busy}}">{{priceImage || priceVideo ? '更换凭证' : '拍照、录视频或从相册选择'}}</button>
    <button class="od-primary od-sheet-submit" bindtap="bindSubmitPrice" loading="{{busy}}" disabled="{{busy || loading || error}}">发送给发布人</button>
   </view>
  </view>
  <view wx:if="{{panel}}" class="od-sheet-mask" catchtouchmove="bindStopProp" bindtap="bindClosePanel">
   <view class="od-sheet" catchtap="bindStopProp">
    <view class="od-sheet-handle"></view>
-   <view class="od-heading"><text class="od-sheet-title">{{panel === 'update_proof' ? '更新送达凭证' : panel === 'deliver' ? '提交送达凭证' : panel === 'pickup' ? '提交取件凭证' : panel === 'cancel_reason' ? '取消订单' : panel === 'release_reason' ? '释放订单' : panel === 'overdue_reason' ? '说明超时理由' : '反馈配送异常'}}</text><button class="od-close" bindtap="bindClosePanel" disabled="{{busy}}"><text class="icon-close"></text></button></view>
+   <view class="od-heading"><text class="od-sheet-title">{{panel === 'buy_receipt' || (panel === 'pickup' && detailUI.serviceType === 'buy') ? '登记商品款与小票' : panel === 'update_proof' ? '更新送达凭证' : panel === 'deliver' ? '提交送达凭证' : panel === 'pickup' ? '提交取件凭证' : panel === 'cancel_reason' ? '取消订单' : panel === 'release_reason' ? '释放订单' : '说明超时理由'}}</text><button class="od-close" bindtap="bindClosePanel" disabled="{{busy}}"><text class="icon-close"></text></button></view>
    <scroll-view scroll-y class="od-sheet-body">
     <view class="od-sheet-note">{{panel === 'update_proof' ? '可修改送达说明，删除传错的凭证后重新添加。更新后请等待发布者确认收货。' : panel === 'deliver' ? '选择送达方式：放置指定位置需上传照片或15秒视频留证；当面交付由发布者收到同步后确认收货。' : panel === 'pickup' ? '取件需留证：上传照片（最多10张）或录1段15秒视频，两种选一种即可。' : panel === 'cancel_reason' ? '骑手已接单，取消订单需写明原因并通知对方；订单将关闭并申请原路退回已付款项。' : panel === 'release_reason' ? '释放后订单将恢复为待接单并重新上架，方便其他骑手接单；请写明释放理由通知对方。' : panel === 'overdue_reason' ? '本单已超过预计送达时间，请说明超时理由，提交后将同步通知发布者。' : '请说明遇到的问题，提交后由后台跟进。'}}</view>
     <view wx:if="{{panel === 'cancel_reason' || panel === 'release_reason'}}" class="price-sheet-chips"><text wx:for="{{panel === 'cancel_reason' ? cancelReasons : releaseReasons}}" wx:key="*this" class="price-sheet-chip {{note === item ? 'price-sheet-chip-active' : ''}}" bindtap="bindReasonChip" data-reason="{{item}}">{{item}}</text></view>
@@ -40,35 +54,49 @@
      <view class="od-mode {{deliveryMode === 'place' ? 'od-mode-active' : ''}}" data-mode="place" bindtap="bindDeliveryMode" role="button"><view class="od-mode-radio"></view><view class="od-mode-copy"><view class="od-mode-title">放置指定位置</view><view class="od-mode-desc">放到约定位置后拍照或录像留证，发布者核对后确认收货</view></view></view>
      <view class="od-mode {{deliveryMode === 'face' ? 'od-mode-active' : ''}}" data-mode="face" bindtap="bindDeliveryMode" role="button"><view class="od-mode-radio"></view><view class="od-mode-copy"><view class="od-mode-title">当面交付</view><view class="od-mode-desc">当面交给收件人，发布者收到同步后点击确认收货</view></view></view>
     </view>
-    <picker wx:if="{{panel === 'exception'}}" range="{{reasons}}" value="{{reasonIndex}}" bindchange="bindReason" disabled="{{busy}}"><view class="od-reason"><text>问题类型</text><text>{{reasons[reasonIndex]}} <text class="icon-unfold"></text></text></view></picker>
+    <view wx:if="{{panel === 'buy_receipt' || (panel === 'pickup' && detailUI.serviceType === 'buy')}}">
+     <input class="od-textarea" type="digit" placeholder="实际商品款（元）" value="{{goodsPaid}}" bindinput="bindGoodsPaid" maxlength="8" disabled="{{busy}}"/>
+     <view class="od-caption">请上传商品小票照片。收到商品款后，由你在订单详情确认收款。</view>
+    </view>
+    <view wx:if="{{deliveryMode === 'place' && (panel === 'deliver' || panel === 'update_proof')}}">
+     <input class="od-textarea" placeholder="楼栋（必填）" value="{{building}}" bindinput="bindDeliveryLocation" data-field="building" maxlength="60" disabled="{{busy}}"/>
+     <input class="od-textarea" placeholder="楼层（必填）" value="{{floor}}" bindinput="bindDeliveryLocation" data-field="floor" maxlength="60" disabled="{{busy}}"/>
+     <input class="od-textarea" placeholder="具体参照物（必填）" value="{{landmark}}" bindinput="bindDeliveryLocation" data-field="landmark" maxlength="60" disabled="{{busy}}"/>
+    </view>
     <view wx:if="{{pickupGate}}" class="od-textarea od-textarea-static">{{note}}</view>
     <view wx:elif="{{panel === 'overdue_reason'}}" class="modify-cross-warn">
      <view>请填写具体超时原因并继续尽快配送：</view>
      <view class="price-sheet-chips"><text wx:for="{{overdueChips}}" wx:key="*this" class="price-sheet-chip {{overdueReason === item ? 'price-sheet-chip-active' : ''}}" bindtap="bindOverdueChip" data-reason="{{item}}">{{item}}</text></view>
      <textarea class="od-textarea price-sheet-textarea" placeholder="请说明超时理由（必填）" value="{{overdueReason}}" bindinput="bindOverdueReasonInput" maxlength="300" disabled="{{busy}}"/>
+     <view class="price-sheet-chips">
+      <picker mode="date" value="{{overdueDate}}" bindchange="bindOverdueDate" disabled="{{busy}}"><view class="price-sheet-chip">{{overdueDate || '选择预计到达日期'}}</view></picker>
+      <picker mode="time" value="{{overdueTime}}" bindchange="bindOverdueTime" disabled="{{busy}}"><view class="price-sheet-chip">{{overdueTime || '选择预计到达时间'}}</view></picker>
+     </view>
     </view>
-    <textarea wx:else class="od-textarea" placeholder="{{panel === 'exception' ? '请描述具体问题及希望如何处理（必填）' : panel === 'cancel_reason' ? '请填写取消原因（必填）' : panel === 'release_reason' ? '请填写释放订单的理由（必填）' : panel === 'pickup' ? '取件说明（选填）' : deliveryMode === 'face' ? '交付说明（选填）' : '请填写送达位置与物品情况（必填）'}}" value="{{note}}" bindinput="bindNote" maxlength="{{panel === 'exception' ? 500 : 300}}" disabled="{{busy}}"/>
+    <textarea wx:else class="od-textarea" placeholder="{{panel === 'cancel_reason' ? '请填写取消原因（必填）' : panel === 'release_reason' ? '请填写释放订单的理由（必填）' : panel === 'pickup' ? '取件说明（选填）' : deliveryMode === 'face' ? '交付说明（选填）' : '请填写送达位置与物品情况（必填）'}}" value="{{note}}" bindinput="bindNote" maxlength="300" disabled="{{busy}}"/>
     <view wx:if="{{panel === 'deliver' && isDeliverOverdue}}" class="modify-cross-warn">
      <view>本单已超过预计送达时间，提交送达时须写明超时理由并返回给发布者。</view>
      <view class="price-sheet-chips"><text wx:for="{{overdueChips}}" wx:key="*this" class="price-sheet-chip {{overdueReason === item ? 'price-sheet-chip-active' : ''}}" bindtap="bindOverdueChip" data-reason="{{item}}">{{item}}</text></view>
      <textarea class="od-textarea price-sheet-textarea" placeholder="请填写超时送达理由（必填）" value="{{overdueReason}}" bindinput="bindOverdueReasonInput" maxlength="300" disabled="{{busy}}"/>
     </view>
+    <view wx:if="{{panel === 'cancel_reason' && detailUI.refundAmount}}" class="od-caption">预计原路退回 ¥{{detailUI.refundAmount}}</view>
     <block wx:if="{{panel !== 'cancel_reason' && panel !== 'release_reason' && panel !== 'overdue_reason'}}">
-    <view class="od-upload-heading"><text>{{panel === 'exception' ? '补充照片（选填，最多10张）' : video ? '凭证视频' : deliveryMode === 'face' && panel !== 'pickup' ? '交付凭证（选填）' : '凭证（二选一，至少1份）'}}</text><text>{{video ? '1 / 1 段' : images.length + ' / 10 张'}}</text></view>
-    <block wx:if="{{video && panel !== 'exception'}}">
+    <view class="od-upload-heading"><text>{{video ? '凭证视频' : deliveryMode === 'face' && panel !== 'pickup' ? '交付凭证（选填）' : '凭证（二选一，至少1份）'}}</text><text>{{video ? '1 / 1 段' : images.length + ' / 10 张'}}</text></view>
+    <block wx:if="{{video}}">
      <view class="od-video-item"><video wx:if="{{!pickupGate}}" class="od-video-player" src="{{videoPreview || video}}" object-fit="cover" show-center-play-btn enable-progress-gesture="{{false}}"/><view class="od-video-remove" catchtap="bindRemoveVideo"><text class="icon-close"></text></view></view>
-     <view class="od-upload-tip">照片和视频二选一：已添加视频凭证，删除后可改传照片</view>
+     <view class="od-upload-tip">照片和视频二选一</view>
+     <button class="od-secondary" bindtap="bindAddProof" disabled="{{busy}}">更换凭证</button>
     </block>
     <block wx:else>
      <view class="od-upload-grid">
       <view wx:for="{{images}}" wx:key="*this" class="od-upload-item"><image wx:if="{{imagePreviews[item] !== ''}}" src="{{imagePreviews[item] || item}}" class="od-upload-photo" mode="aspectFill"/><view wx:else class="od-upload-unavailable">照片暂不可用</view><button class="od-upload-remove" data-index="{{index}}" catchtap="bindRemoveImage" disabled="{{busy}}"><text class="icon-close"></text></button></view>
-      <button wx:if="{{images.length < 10}}" class="od-upload-add" bindtap="bindAddProof" disabled="{{busy}}" aria-label="添加凭证照片或视频"><text class="icon-cameraadd"></text><text>{{images.length ? '继续添加' : '添加凭证'}}</text></button>
+      <button class="od-upload-add" bindtap="bindAddProof" disabled="{{busy}}" aria-label="添加凭证照片或视频"><text class="icon-cameraadd"></text><text>{{images.length === 10 ? '改用视频' : images.length ? '继续添加' : '添加凭证'}}</text></button>
      </view>
-     <view class="od-upload-tip">{{panel === 'exception' ? '最多10张照片' : '照片最多10张；也可以改成1段15秒视频，两种选一种'}}</view>
+     <view class="od-upload-tip">照片最多10张；也可以改成1段15秒视频，两种选一种</view>
     </block>
     </block>
    </scroll-view>
-   <button class="od-primary od-sheet-submit" bindtap="bindSubmitPanel" loading="{{busy}}" disabled="{{busy || loading || error}}">{{panel === 'update_proof' ? '保存更新' : panel === 'deliver' ? '提交，通知发布者' : panel === 'pickup' ? '提交取件凭证' : panel === 'cancel_reason' ? '确认取消订单' : panel === 'release_reason' ? '确认释放订单' : panel === 'overdue_reason' ? '提交超时说明' : '提交异常说明'}}</button>
+   <button class="od-primary od-sheet-submit" bindtap="bindSubmitPanel" loading="{{busy}}" disabled="{{busy || loading || error}}">{{panel === 'buy_receipt' || (panel === 'pickup' && detailUI.serviceType === 'buy') ? '保存商品款与小票' : panel === 'update_proof' ? '保存更新' : panel === 'deliver' ? '提交，通知发布者' : panel === 'pickup' ? '提交取件凭证' : panel === 'cancel_reason' ? '确认取消订单' : panel === 'release_reason' ? '确认释放订单' : panel === 'overdue_reason' ? '提交超时说明' : '提交异常说明'}}</button>
   </view>
  </view>
  <!-- 二次确认弹窗放在最后并使用更高层级，始终盖住底部操作栏和凭证面板。 -->
@@ -96,3 +124,4 @@
  </view>
 </view>
 <message-popup />
+<app-dialog id="app-dialog" />

@@ -38,7 +38,10 @@ async function setup() {
   f.mail = new (f.service('mail_service'))();
   f.fav = new (f.service('fav_service'))();
   f.publish = async name => (await f.mail.insertMail('poster', { forms: f.forms(A), requestId: request(name) }))._id;
-  f.remove = id => f.mail.deleteOrder('platform', id, { requestId: request('delete-' + id) });
+  f.remove = async id => {
+    await f.mail.cancelMail('poster', id, { requestId: request('close-' + id) });
+    return f.mail.deleteOrder('platform', id, { requestId: request('delete-' + id) });
+  };
   return f;
 }
 

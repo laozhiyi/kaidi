@@ -157,8 +157,17 @@ for (const service of ['send', 'buy']) {
    await f.service.acceptMail('rider', id, { requestId: f.req('accept') });
    const accepted = await f.service.viewMail('rider', id);
    assert.equal(UI.detail(accepted).primaryLabel, service === 'buy' ? '已购齐' : '已取件');
-   await f.service.pickupMail('rider', id, { requestId: f.req('pickup'), images: ['cloud://bucket/private-evidence/rider/pickup.png'] });
+   await f.service.pickupMail('rider', id, { requestId: f.req('pickup'), images: ['cloud://bucket/private-evidence/rider/pickup.png'], ...(service==='buy'?{goodsPaid:'18.50'}:{}) });
    await f.service.deliverMail('rider', id, { requestId: f.req('deliver'), note: '物品已交付', images: ['cloud://fixture/proof.png'] });
+   if (service==='buy') {
+    assert.equal(f.table('mail').get(id).MAIL_GOODS_PURCHASE.amount,1850);
+    await assert.rejects(f.service.finishMail('poster',id,{requestId:f.req('confirm-early')}),/商品款/);
+    await assert.rejects(f.service.confirmGoodsPayment('poster',id,{requestId:f.req('wrong-confirm')}),/仅接单骑手/);
+    f.table('mail').get(id).MAIL_DELIVERED_TIME=Date.now()-9*3600000;
+    await new (f.load('maintenance_service.js'))()._sweep(id,'auto_confirm');
+    assert.equal(f.table('mail').get(id).MAIL_STATUS,2);
+    await f.service.confirmGoodsPayment('rider',id,{requestId:f.req('goods-confirm')});
+   }
    await f.service.finishMail('poster', id, { requestId: f.req('confirm') });
    assert.equal(f.table('mail').get(id).MAIL_STATUS, 9);
    page.resetAfterPublish();
@@ -294,10 +303,10 @@ for (const entry of ['mail_add.js', 'mail_add_embedded.js']) {
   const list = orderPage('order/index/order_index', Controller, f);
   await list.onLoad({}); list.onShow();
   list.bindCommListCmpt({ detail: { dataList: await new Controller({ sortType: 'wait' }, 'rider').getMailList() } });
-  assert.equal(list.data.dataList.list[0].deliveryAddress, '雁山校区 · 四期 64');
+  assert.equal(list.data.dataList.list[0].deliveryAddress, '雁山校区 · 四期');
   const detail = orderPage('mail/detail/mail_detail', Controller, f);
   await detail.onLoad({ id });
-  assert.equal(detail.data.detailUI.deliveryAddress, '雁山校区 · 四期 64');
+  assert.equal(detail.data.detailUI.deliveryAddress, '雁山校区 · 四期');
   const ownDetail = orderPage('mail/my_detail/mail_my_detail', Controller, f, 'poster');
   ownDetail.onLoad({ id }); await ownDetail.onShow();
   assert.equal(ownDetail.data.detailUI.deliveryAddress, '雁山校区 · 四期 64');
@@ -332,8 +341,8 @@ for (const entry of ['mail_add.js', 'mail_add_embedded.js']) {
    assert.equal(stored.MAIL_OBJ.addressPhase, phase);
    assert.equal(stored.MAIL_FORMS.find(item => item.mark === 'address2').val, expected);
    assert.equal(stored.MAIL_FORMS.find(item => item.mark === 'addressPhase').val, phase);
-   assert.equal((await f.service.viewMail('rider', id)).MAIL_OBJ.address2, expected);
-   assert.equal((await f.service.getMailList('rider', { sortType: 'wait' })).list[0].MAIL_OBJ.address2, expected);
+   assert.equal((await f.service.viewMail('rider', id)).MAIL_OBJ.address2, phase + ' 3栋');
+   assert.equal((await f.service.getMailList('rider', { sortType: 'wait' })).list[0].MAIL_OBJ.address2, phase + ' 3栋');
    await f.service.acceptMail('rider', id, { requestId: f.req('address-accept') });
    assert.equal((await f.service.viewMail('rider', id)).MAIL_OBJ.address2, expected);
    assert.equal((await f.service.getMailList('rider', { sortType: 'my_accept' })).list[0].MAIL_OBJ.address2, expected);
@@ -356,7 +365,7 @@ for (const entry of ['mail_add.js', 'mail_add_embedded.js']) {
   assert.deepEqual(errors, []); assert.equal(calls.length, 1);
   assert.equal(calls[0].params.forms.find(item => item.mark === 'address2').val, '知园 ' + detail);
   assert.equal(calls[0].params.forms.find(item => item.mark === 'addressPhase').val, '知园');
-  assert.equal(UI.detail(await f.service.viewMail('rider', page.data.mailId)).deliveryAddress, f.config.campuses[0] + ' · 知园 ' + detail);
+  assert.equal(UI.detail(await f.service.viewMail('rider', page.data.mailId)).deliveryAddress, f.config.campuses[0] + ' · 知园 3栋');
  });
 }
 
@@ -434,7 +443,7 @@ test('publishing requires each pickup point before any upload and resets the nex
  assert.equal(page.data.packageItems.length, 1); assert.equal(page.data.packageItems[0].pickupPoint, '');
 });
 
-test('home submission exposes all pickup points but keeps per-package credentials private until acceptance', async () => {
+test('home submission exposes coarse pickup locations but keeps complete addresses and credentials private until acceptance', async () => {
  const f = fixture(), { page, calls, errors } = await formHarness('mail_add_embedded.js', { backend: f });
  page.bindPackageTap(event({ index: 0, step: 1 }));
  setPickup(page, 0, '雅园', '中通'); setPickup(page, 1, '知园', '邮政');
@@ -450,8 +459,8 @@ test('home submission exposes all pickup points but keeps per-package credential
  const publicList = await f.service.getMailList('rider', { sortType: 'wait' });
  assert.equal(publicList.list.length, 1);
  for (const order of [publicDetail, publicList.list[0]]) {
-  assert.equal(order.MAIL_OBJ.address1, '雅园 · 中通；知园 · 邮政');
-  assert.equal(order.MAIL_OBJ.address2, '一期1栋101');
+  assert.equal(order.MAIL_OBJ.address1, '雅园；知园');
+  assert.equal(order.MAIL_OBJ.address2, '一期 1栋');
   for (const sensitive of ['pickupPoint', 'PAIR-CODE', '小王', '13800000000', 'cloud://', 'https://signed.invalid/']) assert.ok(!JSON.stringify(order).includes(sensitive), sensitive);
  }
  await f.service.acceptMail('rider', stored._id, { requestId: f.req('accept') });

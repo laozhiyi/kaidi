@@ -29,9 +29,14 @@ function addFiles(files, value) {
 function mediaFiles(mail) {
  const files = new Set(), obj = mail.MAIL_OBJ || {};
  const pickup = mail.MAIL_PICKUP_PROOF || {}, delivery = mail.MAIL_DELIVERY_PROOF || {}, exception = mail.MAIL_EXCEPTION || {};
+ for (const correction of pickup.corrections || []) addFiles(files, correction.images);
+ const price = mail.MAIL_PRICE_ADJUST || {};
+ addFiles(files, price.images); addFile(files, price.video);
+ for (const item of mail.MAIL_PRICE_EVIDENCE || []) { addFiles(files, item.images); addFile(files, item.video); }
  addFiles(files, pickup.images); addFile(files, pickup.video);
  addFiles(files, delivery.images); addFile(files, delivery.video);
  addFiles(files, exception.images);
+ addFiles(files, mail.MAIL_GOODS_PURCHASE?.images);
  addFiles(files, obj.imgUrls); addFile(files, obj.imgUrl);
  if (Array.isArray(obj.packages)) obj.packages.forEach(item => item && addFiles(files, item.images));
  if (Array.isArray(mail.MAIL_FORMS)) mail.MAIL_FORMS.forEach(item => item && item.mark === 'img' && addFiles(files, item.val));
@@ -47,9 +52,12 @@ function mediaFiles(mail) {
 
 // 结构保持不变：数组置空、字符串置空。
 function clearMedia(mail) {
- if (mail.MAIL_PICKUP_PROOF && typeof mail.MAIL_PICKUP_PROOF === 'object') mail.MAIL_PICKUP_PROOF = { ...mail.MAIL_PICKUP_PROOF, images: [], video: '' };
+ if (mail.MAIL_PICKUP_PROOF && typeof mail.MAIL_PICKUP_PROOF === 'object') mail.MAIL_PICKUP_PROOF = { ...mail.MAIL_PICKUP_PROOF, images: [], video: '', ...(mail.MAIL_PICKUP_PROOF.corrections ? { corrections:mail.MAIL_PICKUP_PROOF.corrections.map(item => ({ ...item, images:[] })) } : {}) };
+ if (mail.MAIL_PRICE_ADJUST) mail.MAIL_PRICE_ADJUST = { ...mail.MAIL_PRICE_ADJUST, images:[], video:'' };
+ if (mail.MAIL_PRICE_EVIDENCE) mail.MAIL_PRICE_EVIDENCE = [];
  if (mail.MAIL_DELIVERY_PROOF && typeof mail.MAIL_DELIVERY_PROOF === 'object') mail.MAIL_DELIVERY_PROOF = { ...mail.MAIL_DELIVERY_PROOF, images: [], video: '' };
  if (mail.MAIL_EXCEPTION && typeof mail.MAIL_EXCEPTION === 'object') mail.MAIL_EXCEPTION = { ...mail.MAIL_EXCEPTION, images: [] };
+ if (mail.MAIL_GOODS_PURCHASE) mail.MAIL_GOODS_PURCHASE = { ...mail.MAIL_GOODS_PURCHASE, images: [] };
  const obj = mail.MAIL_OBJ || {};
  const packages = Array.isArray(obj.packages) ? obj.packages.map(item => item && typeof item === 'object' ? { ...item, images: [] } : item) : obj.packages;
  mail.MAIL_OBJ = { ...obj, imgUrls: [], imgUrl: '', ...(packages === undefined ? {} : { packages }) };
@@ -76,18 +84,23 @@ async function referencedElsewhere(db, mail, files) {
  // account_media 是上传时登记的引用记录：据此补齐文件归属人。
  const recorded = await db.collection(store.collection('account_media')).where({ _pid: 'crun', fileID: cmd.in(files) }).limit(100).get();
  for (const row of recorded.data || []) if (row && row.userId) owners.add(String(row.userId).split('^^^').pop());
- const ownersList = [...owners];
+ const ownersList = [...owners].flatMap(owner => [owner,'crun^^^'+owner]);
  if (!ownersList.length) return shared;
  // 其他尚未清理的订单：文件只会出现在上传人参与的订单里。
- const mails = await db.collection(store.collection('mail')).where(cmd.and([
+ const otherOrders = db.collection(store.collection('mail')).where(cmd.and([
   { _pid: 'crun', _id: cmd.neq(mail._id), MAIL_MEDIA_PURGED: cmd.neq(true) },
-  cmd.or(ownersList.flatMap(owner => [{ MAIL_USER_ID: owner }, { MAIL_ACCEPT_USER_ID: owner }]))
- ])).limit(100).get();
- for (const row of mails.data || []) for (const file of mediaFiles(row)) if (targets.has(file)) shared.add(file);
- // 用户资料：头像、学生证、收款码。
+  cmd.or([{ MAIL_USER_ID: cmd.in(ownersList) }, { MAIL_ACCEPT_USER_ID: cmd.in(ownersList) }])
+ ]));
+ for (let offset=0; shared.size<targets.size; offset+=100) {
+  const page=(await otherOrders.orderBy('_id','asc').skip(offset).limit(100).get()).data || [];
+  for (const row of page) for (const file of mediaFiles(row)) if (targets.has(file)) shared.add(file);
+  if (page.length<100) break;
+ }
+ if (shared.size===targets.size) return shared;
+ // 用户资料：头像、收款码，以及注销清理前仍被旧资料引用的历史证件。
  const users = await db.collection(store.collection('user')).where(cmd.and([
-  { _pid: 'crun' }, cmd.or(ownersList.map(owner => ({ USER_MINI_OPENID: owner })))
- ])).limit(20).get();
+  { _pid: 'crun' }, { USER_MINI_OPENID: cmd.in(ownersList) }
+ ])).limit(100).get();
  for (const user of users.data || []) {
   if (targets.has(user.USER_PIC)) shared.add(user.USER_PIC);
   if (targets.has(user.USER_PAY_PIC)) shared.add(user.USER_PAY_PIC);

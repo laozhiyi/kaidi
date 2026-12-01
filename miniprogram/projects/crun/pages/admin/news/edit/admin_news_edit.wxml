@@ -6,3 +6,4 @@
   <view wx:if="{{isLoad===null && !loadError}}" class="ac-card ac-state"><view class="ac-state-title">公告不存在或已删除</view><button class="ac-secondary ac-small" bindtap="_loadDetail">重新读取</button></view>
   <block wx:if="{{isLoad}}"><include src="../admin_news_form_tpl.wxml" /></block>
 </view>
+<app-dialog id="app-dialog" />

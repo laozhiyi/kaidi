@@ -1,3 +1,4 @@
+const Dialog = require('../../../../../helper/dialog_helper.js');
 const ProjectBiz = require('../../../biz/project_biz.js');
 const cloudHelper = require('../../../../../helper/cloud_helper.js');
 const PassportBiz = require('../../../../../comm/biz/passport_biz.js');
@@ -8,8 +9,9 @@ const PAGE_SIZE = 20;
 const REASONS = { post_complete: '订单完成收货', invite_first_order: '邀请好友首单', redeem: '兑换商品' };
 const PENDING_KEY = 'crun-point-redeem-pending';
 const PENDING_TTL = 10 * 60 * 1000;
+const PROFILE_REQUIRED = 2310;
 // 商品图标只认本地图片，不使用服务端返回的路径。
-const ICONS = { print: '/projects/crun/images/mall/print.svg', sto: '/projects/crun/images/mall/sto.svg', official: '/projects/crun/images/mall/official.svg' };
+const ICONS = { print: '/projects/crun/images/mall/print.svg', sto: '/projects/crun/images/mall/sto.svg', official: '/projects/crun/images/mall/official.svg', charm: '/projects/crun/images/mall/charm.jpg' };
 const iconOf = key => ICONS[key] ? { iconKey: key, iconSrc: ICONS[key] } : { iconKey: 'default', iconSrc: '' };
 const decorateVoucher = voucher => voucher ? { ...voucher, ...iconOf(voucher.icon) } : voucher;
 const newRequestId = () => 'point_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
@@ -17,15 +19,21 @@ const newRequestId = () => 'point_' + Date.now().toString(36) + '_' + Math.rando
 function decorate(items, points) {
   return (items || []).map(item => {
     const cost = Number(item.cost) || 0;
-    const lack = Math.max(0, cost - points);
-    return { id: item.id, name: item.name, cost, disabled: lack > 0, lack, icon: item.icon, hint: item.hint || '', ...iconOf(item.icon) };
+    const lack = cost > 0 ? Math.max(0, cost - points) : 0;
+    const limitPerUser = Number(item.limitPerUser) || 0;
+    const redeemedCount = Number(item.redeemedCount) || 0;
+    return {
+      id: item.id, name: item.name, cost, disabled: lack > 0, lack, icon: item.icon, hint: item.hint || '',
+      limitPerUser, redeemedCount, redeemed: item.redeemed === true || (limitPerUser > 0 && redeemedCount >= limitPerUser),
+      ...iconOf(item.icon)
+    };
   });
 }
 
 Page({
   data: {
-    isLoad: false, loading: false, error: '', points: 0, tab: 'shop',
-    items: [], vouchers: [], voucherPage: 0, voucherMore: false, voucherLoading: false, voucherLoaded: false,
+    isLoad: false, loading: false, error: '', points: 0, profileComplete: false, tab: 'shop',
+    items: [], shopEmpty: false, vouchers: [], voucherPage: 0, voucherMore: false, voucherLoading: false, voucherLoaded: false,
     logs: [], page: 0, hasMore: false, logsVisible: false,
     voucherVisible: false, voucher: null, redeeming: false, using: false
   },
@@ -38,26 +46,33 @@ Page({
     return this.refresh();
   },
   onHide() { this._visible = false; },
-  onUnload() { this.onHide(); },
+  onUnload() { this._unloaded = true; this.onHide(); },
   async onPullDownRefresh() { try { await this.refresh(); } finally { wx.stopPullDownRefresh(); } },
   onReachBottom() {
     if (this.data.tab === 'done' && !this.data.logsVisible) return this.loadVouchers(false);
   },
   async refresh() {
-    if (!PassportBiz.isLogin()) { this.setData({ isLoad: true }); return; }
+    if (!PassportBiz.getToken()) {
+      this.setData({ isLoad: true, points: 0, items: [], shopEmpty: false, profileComplete: false, error: '请先微信登录后查看商品' });
+      await PassportBiz.loginMustCancelWin(this);
+      return;
+    }
     await this.loadItems();
     if (this.data.tab === 'done') await this.loadVouchers(true);
   },
   async loadItems() {
     this.setData({ loading: true, error: '' });
     try {
-      const result = await cloudHelper.callCloudData('point/items', {}, { hint: false });
+      const { data: result } = await cloudHelper.callCloud('point/items', {}, { hint: false });
       if (!this._visible) return;
       if (!result || !Array.isArray(result.items)) throw new Error('商品加载失败');
       const points = Number(result.points) || 0;
-      this.setData({ points, items: decorate(result.items, points), isLoad: true });
+      this.setData({
+        points, items: decorate(result.items, points), shopEmpty: result.items.length === 0,
+        profileComplete: result.profileComplete === true, isLoad: true
+      });
     } catch (error) {
-      if (this._visible) this.setData({ error: '商品加载失败，请下拉重试', isLoad: true });
+      if (this._visible) this.setData({ error: error?.msg || '商品加载失败，请下拉重试', isLoad: true });
     } finally {
       this.setData({ loading: false });
     }
@@ -71,7 +86,7 @@ Page({
   async loadVouchers(reset = true) {
     if (this._voucherBusy) return;
     if (!reset && !this.data.voucherMore) return;
-    if (!PassportBiz.isLogin()) return;
+    if (!PassportBiz.getToken()) return;
     this._voucherBusy = true;
     const page = reset ? 1 : this.data.voucherPage + 1;
     this.setData({ voucherLoading: true });
@@ -91,6 +106,14 @@ Page({
     }
   },
   bindMoreVouchers() { return this.loadVouchers(false); },
+  _guideProfile() {
+    Dialog.showModal({
+      title: '完善个人资料', content: '请先完善个人资料后再兑换。', confirmText: '去完善',
+      success: result => {
+        if (result.confirm && this._visible) wx.navigateTo({ url: '/projects/crun/pages/my/personal/my_personal?retUrl=back' });
+      }
+    });
+  },
   // 同一件商品的重试沿用同一个 requestId：网络超时后再点一次不会重复扣分。
   _requestFor(itemId) {
     const saved = wx.getStorageSync(PENDING_KEY);
@@ -102,15 +125,16 @@ Page({
   bindRedeemTap(e) {
     if (this.data.redeeming) return;
     const item = this.data.items.find(entry => entry.id === e.currentTarget.dataset.id);
-    if (!item) return;
+    if (!item || item.redeemed) return;
+    if (!this.data.profileComplete) return this._guideProfile();
     if (item.disabled) return wx.showToast({ title: '还差 ' + item.lack + ' 积分', icon: 'none' });
-    wx.showModal({
+    Dialog.showModal({
       title: '兑换确认', content: '消耗 ' + item.cost + ' 积分兑换' + item.name + '？', confirmText: '兑换',
       success: result => { if (result.confirm) this._redeem(item); }
     });
   },
   async _redeem(item) {
-    if (this.data.redeeming) return;
+    if (this.data.redeeming || this.data.items.some(entry => entry.id === item.id && entry.redeemed)) return;
     this.setData({ redeeming: true });
     wx.showLoading({ title: '兑换中', mask: true });
     try {
@@ -119,15 +143,22 @@ Page({
       if (!voucher || !voucher.code) throw Object.assign(new Error('兑换结果未确认'), { retryable: true });
       wx.removeStorageSync(PENDING_KEY);
       const points = Number(voucher.points) || 0;
+      const items = this.data.items.map(entry => entry.id === item.id && entry.limitPerUser && !entry.redeemed
+        ? { ...entry, redeemedCount: entry.redeemedCount + 1 } : entry);
       // 兑换成功后切到「已兑换」并直接弹出这张券。
-      this.setData({ points, items: decorate(this.data.items, points), tab: 'done', voucher, voucherVisible: true });
+      this.setData({ points, items: decorate(items, points), tab: 'done', voucher, voucherVisible: true });
       wx.hideLoading();
       this.loadVouchers(true);
     } catch (error) {
       wx.hideLoading();
       const definite = error && typeof error.code === 'number' && !error.retryable;
       if (definite) wx.removeStorageSync(PENDING_KEY);
-      wx.showModal({
+      if (error?.code === PROFILE_REQUIRED) {
+        this.setData({ profileComplete: false });
+        this._guideProfile();
+        return;
+      }
+      Dialog.showModal({
         title: '兑换失败', showCancel: false,
         content: definite ? (error.msg || error.message || '兑换失败') : '网络不稳定，结果未确认。请稍后再点一次兑换，不会重复扣分。'
       });
@@ -145,7 +176,7 @@ Page({
   bindUseVoucher() {
     const voucher = this.data.voucher;
     if (!voucher || voucher.status === 'used' || this.data.using) return;
-    wx.showModal({
+    Dialog.showModal({
       title: '确认核销', content: '核销后此券即视为已使用，不能撤销。请在使用时当面点击。', confirmText: '确认核销',
       success: result => { if (result.confirm) this._useVoucher(voucher.id); }
     });
@@ -163,7 +194,7 @@ Page({
       this.setData(patch);
       wx.showToast({ title: used.alreadyUsed ? '此券已核销过' : '已核销', icon: used.alreadyUsed ? 'none' : 'success' });
     } catch (error) {
-      wx.showModal({ title: '核销失败', showCancel: false, content: (error && (error.msg || error.message)) || '网络不稳定，请稍后重试' });
+      Dialog.showModal({ title: '核销失败', showCancel: false, content: (error && (error.msg || error.message)) || '网络不稳定，请稍后重试' });
     } finally {
       this.setData({ using: false });
     }
@@ -184,7 +215,7 @@ Page({
   async loadLogs(reset = true) {
     if (this._logBusy) return;
     if (!reset && !this.data.hasMore) return;
-    if (!PassportBiz.isLogin()) return;
+    if (!PassportBiz.getToken()) return;
     this._logBusy = true;
     const page = reset ? 1 : Number(this.data.page) + 1;
     this.setData({ loading: true });

@@ -7,3 +7,4 @@
 		<view wx:else class="agreement-paragraph"><text wx:for="{{item.segments}}" wx:for-item="seg" wx:key="index" user-select class="{{seg.b ? 'agreement-strong' : ''}}">{{seg.t}}</text></view>
 	</block>
 </view>
+<app-dialog id="app-dialog" />

@@ -9,3 +9,4 @@
   </block>
   <include src="../settings_actions.wxml" />
 </view>
+<app-dialog id="app-dialog" />

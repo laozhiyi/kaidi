@@ -5,6 +5,7 @@
  */
 
 
+const Dialog = require('./dialog_helper.js');
 function getAuth(auth, authName, callback) {
 	auth = 'scope.' + auth;
 	wx.getSetting({
@@ -15,7 +16,7 @@ function getAuth(auth, authName, callback) {
 				callback && callback();
 			} else if (res.authSetting[auth] === undefined) {
 				// 未做任何授权
-				wx.showModal({
+				Dialog.showModal({
 					title: '提示',
 					mask: true,
 					content: '您尚未开启' + authName + '的权限，请点击确定去开启权限！',
@@ -47,7 +48,7 @@ function getAuth(auth, authName, callback) {
 				});
 			} else {
 				// 已经禁止
-				wx.showModal({
+				Dialog.showModal({
 					title: '提示',
 					content: '您未开启' + authName + '的权限，请点击确定去开启权限！',
 					success: (res) => {

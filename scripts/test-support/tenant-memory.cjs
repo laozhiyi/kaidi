@@ -6,7 +6,7 @@ function matches(row, condition) {
   if(key==='$and')return value.every(x=>matches(row,x));
   if(key==='$or')return value.some(x=>matches(row,x));
   const actual=field(row,key);
-  if(value && typeof value==='object' && !Array.isArray(value))return Object.entries(value).every(([op,want])=>({$gt:()=>actual>want,$gte:()=>actual>=want,$lt:()=>actual<want,$lte:()=>actual<=want,$ne:()=>actual!==want,$in:()=>want.includes(actual),$exists:()=>want ? actual!==undefined : actual===undefined}[op] || (()=>false))());
+  if(value && typeof value==='object' && !Array.isArray(value))return Object.entries(value).every(([op,want])=>({$gt:()=>actual>want,$gte:()=>actual>=want,$lt:()=>actual<want,$lte:()=>actual<=want,$ne:()=>actual!==want,$in:()=>Array.isArray(actual)?actual.some(item=>want.includes(item)):want.includes(actual),$exists:()=>want ? actual!==undefined : actual===undefined}[op] || (()=>false))());
   return actual===value;
  });
 }

@@ -5,6 +5,7 @@
  */
 
 
+const Dialog = require('./dialog_helper.js');
 function getWritePhotosAlbum(callback) {
 	wx.getSetting({
 		success: res => {
@@ -13,7 +14,7 @@ function getWritePhotosAlbum(callback) {
 				console.log('true');
 				callback && callback();
 			} else if (res.authSetting['scope.writePhotosAlbum'] === undefined) {
-				wx.showModal({
+				Dialog.showModal({
 					title: '提示',
 					content: '您未开启保存图片到相册的权限，请点击确定去开启权限！',
 					success: (res) => {
@@ -38,7 +39,7 @@ function getWritePhotosAlbum(callback) {
 					}
 				});
 			} else {
-				wx.showModal({
+				Dialog.showModal({
 					title: '提示',
 					content: '您未开启保存图片到相册的权限，请点击确定去开启权限！',
 					success: (res) => {

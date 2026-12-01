@@ -1,1 +1,2 @@
 <view>正在打开新版订单编辑页…</view>
+<app-dialog id="app-dialog" />

@@ -19,13 +19,12 @@ const profileRules = require('../profile_rules.js');
 // 导出用户数据KEY
 const EXPORT_USER_DATA_KEY = 'EXPORT_USER_DATA';
 
-// 客服只做注册审核：列表与详情都按白名单重建，学号、学生证图片、openid
-// 与注册资料的其它内容不会离开服务端，手机号一律打码。
+// 客服按白名单查看用户资料，手机号一律打码。
 const SERVICE_LIST_FIELDS = ['_id', 'USER_NAME', 'USER_PIC', 'USER_MOBILE', 'USER_STATUS', 'USER_ADD_TIME'];
 const SERVICE_DETAIL_FIELDS = [...SERVICE_LIST_FIELDS, 'USER_LOGIN_TIME', 'USER_CHECK_REASON', 'USER_ROLE'];
 // 用户列表页面实际只按注册时间排序，其余字段一律拒绝。
 const ORDER_FIELDS = ['USER_ADD_TIME'];
-// 待审核（USER_STATUS=0）：客服这时候要核对学号与学生证，只读放开这两项。
+// 待审核（USER_STATUS=0）：客服可只读核对学号。
 const USER_STATUS_PENDING = 0;
 // 微信登录就会建出 USER_STATUS=0 的账号，但只有提交过注册资料的才算「待审核」；
 // 没提交的列为「未完善资料」，不进审核列表，也不能被通过或驳回。
@@ -42,17 +41,6 @@ function campusOf(forms) {
 	return item ? String(item.val == null ? '' : item.val) : '';
 }
 
-/** 待审核用户只放开学号与学生证：学号回文字，学生证回原始 fileID 由控制器换短期链接。 */
-function auditOf(forms) {
-	const pick = mark => (Array.isArray(forms) ? forms : []).find(row => row && row.mark === mark);
-	const id = pick('studentId'), card = pick('studentCard');
-	const files = card ? (Array.isArray(card.val) ? card.val : [card.val]) : [];
-	return {
-		studentId: id && id.val != null ? String(id.val) : '',
-		studentCard: files.filter(value => typeof value === 'string' && value)
-	};
-}
-
 /** 按白名单重建客服可见的用户对象，只额外补所在校区与待审核时的审核资料。 */
 function serviceUser(row, fields, options = {}) {
 	if (!row) return row;
@@ -62,8 +50,10 @@ function serviceUser(row, fields, options = {}) {
 		out[key] = row[key];
 	}
 	if (row.USER_MOBILE !== undefined) out.USER_MOBILE = maskMobile(row.USER_MOBILE);
-	// 只有待审核状态才把学号与学生证交给控制器做只读核对；列表永远不带这两项。
-	if (options.audit === true && Number(row.USER_STATUS) === USER_STATUS_PENDING && row.USER_PROFILE_DONE) out.USER_AUDIT = auditOf(row.USER_FORMS);
+	// 只有待审核详情允许客服核对学号。
+	if (options.audit === true && Number(row.USER_STATUS) === USER_STATUS_PENDING && row.USER_PROFILE_DONE) {
+		out.USER_AUDIT = { studentId: String(profileRules.formValue(row.USER_FORMS, 'studentId') ?? '') };
+	}
 	out.USER_PROFILE_DONE = row.USER_PROFILE_DONE === true;
 	return out;
 }
@@ -91,7 +81,7 @@ class AdminUserService extends BaseProjectAdminService {
 			const user = await UserModel.getOne({ [field]: userId.trim() }, projection);
 			if (!user) continue;
 			withProfileDone(user);
-			return limited ? serviceUser(user, SERVICE_DETAIL_FIELDS, options) : user;
+			return limited ? serviceUser(user, SERVICE_DETAIL_FIELDS, options) : profileRules.withoutRetiredMedia(user);
 		}
 		return null;
 	}
@@ -168,7 +158,7 @@ class AdminUserService extends BaseProjectAdminService {
 		orderBy = this._orderBy(orderBy);
 		let result = await UserModel.getList(where, fields, orderBy, page, size, true, oldTotal, false);
 		result.list = (result.list || []).map(withProfileDone);
-		if (limited) result.list = result.list.map(row => serviceUser(row, SERVICE_LIST_FIELDS));
+		result.list = result.list.map(row => limited ? serviceUser(row, SERVICE_LIST_FIELDS) : profileRules.withoutRetiredMedia(row));
 
 		// 为导出增加一个参数condition
 		result.condition = encodeURIComponent(JSON.stringify(where));

@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
+const { runWithDialogs } = require('../test-support/dialog-mock.cjs');
 const ready = { id: 'student', sessionToken: 'a'.repeat(64), name: '同学', status: 1, phoneVerified: true, profileComplete: true };
 function client(initial = null, storage = new Map()) {
   let token = initial;
@@ -12,7 +12,7 @@ function client(initial = null, storage = new Map()) {
   const wx = { showModal: args => modals.push(args), navigateTo: args => navigation.push(args),
     redirectTo: args => navigation.push(args), navigateBack() {}, reLaunch: args => navigation.push(args), showToast() {},
     getStorageSync: key => storage.get(key), setStorageSync: (key, value) => storage.set(key, value), removeStorageSync: key => storage.delete(key) };
-  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../miniprogram/comm/biz/passport_biz.js'), 'utf8'), {
+  runWithDialogs(fs.readFileSync(path.resolve(__dirname, '../../miniprogram/comm/biz/passport_biz.js'), 'utf8'), {
     module, wx, console: { info: (...args) => diagnostics.push(args), warn: (...args) => diagnostics.push(args) },
     getCurrentPages: () => [{ route: 'projects/crun/pages/mail/add/mail_add' }],
     require(name) {

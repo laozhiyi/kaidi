@@ -44,7 +44,8 @@
 				<text class="fb-order-empty-arrow">›</text>
 			</view>
 
-            <view wx:if="{{orderBrief}}" class="fb-order-tip">提交反馈不会自动暂停确认收货或分账。管理员核实后可将未完成订单转入异常处理；请及时查看处理回复。</view>
+            <picker wx:if="{{canReportDelivery}}" range="{{deliveryOptions}}" value="{{deliveryIndex}}" bindchange="bindDeliveryIssue" disabled="{{isSubmit}}"><view class="fb-order-tip">送达问题 · {{deliveryOptions[deliveryIndex]}} ›</view></picker>
+            <view wx:if="{{canReportDelivery && deliveryIndex}}" class="fb-order-tip">待收货订单提交此类投诉后会暂停结算，等待平台核验。{{deliveryIndex === 3 ? '请依次上传外包装、面单和损坏部位照片。' : ''}}</view>
 			<view wx:if="{{orderLoading}}" class="fb-order-tip">正在核实关联订单…</view>
 			<view wx:elif="{{orderError}}" class="fb-order-tip fb-order-tip-error">{{orderError}}<text class="retry-link" bindtap="loadOrder">重新加载</text></view>
 		</view>
@@ -137,3 +138,4 @@
 
 </view>
 <message-popup />
+<app-dialog id="app-dialog" />

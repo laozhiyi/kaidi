@@ -5,3 +5,4 @@
   <view class="ac-form-actions"><button class="ac-ghost" bindtap="url" data-type="back">取消</button><button class="ac-primary" bindtap="bindSaveTap">完成编辑</button></view>
   <view class="ac-footnote">完成后返回公告页面，点击保存或发布。</view>
 </view>
+<app-dialog id="app-dialog" />

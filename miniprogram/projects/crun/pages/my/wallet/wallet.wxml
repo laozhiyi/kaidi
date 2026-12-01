@@ -7,7 +7,7 @@
       <view class="mall-hero-link" bindtap="bindOpenLogs"><text>积分明细</text><text class="icon-right"></text></view>
     </view>
     <view class="mall-points-value">{{points}}</view>
-    <view class="mall-hero-tip">{{isLoad && !items.length ? '商品待上架，积分会一直保留在账户里' : '兑换后在「已兑换」里出示券码，使用时点「确认核销」'}}</view>
+    <view class="mall-hero-tip">完善个人资料后即可兑换，券码可在「已兑换」查看</view>
   </view>
 
   <view class="mall-tabs">
@@ -16,22 +16,23 @@
   </view>
 
   <block wx:if="{{tab === 'shop'}}">
-    <view wx:for="{{items}}" wx:key="id" class="mall-card {{item.disabled ? 'mall-card-disabled' : ''}}" data-id="{{item.id}}" bindtap="bindRedeemTap">
+    <view wx:for="{{items}}" wx:key="id" class="mall-card {{(item.redeemed || item.disabled) ? 'mall-card-disabled' : ''}}" data-id="{{item.id}}" bindtap="bindRedeemTap">
       <view class="mall-card-icon mall-icon-{{item.iconKey}}"><image wx:if="{{item.iconSrc}}" class="mall-icon-img" src="{{item.iconSrc}}" mode="aspectFit"></image><text wx:else class="icon-ticket"></text></view>
       <view class="mall-card-copy">
         <view class="mall-card-name">{{item.name}}</view>
         <view class="mall-card-desc">{{item.hint || '兑换后出示券码使用'}}</view>
-        <view wx:if="{{item.disabled}}" class="mall-progress">
+        <text wx:if="{{item.limitPerUser}}" class="mall-card-limit">限兑{{item.limitPerUser}}次</text>
+        <view wx:if="{{item.disabled && !item.redeemed}}" class="mall-progress">
           <view class="mall-progress-bar"><view class="mall-progress-fill" style="width: {{(item.cost - item.lack) / item.cost * 100}}%"></view></view>
           <text class="mall-card-lack">还差 {{item.lack}} 积分</text>
         </view>
       </view>
       <view class="mall-card-side">
         <view class="mall-card-cost"><text class="mall-card-cost-num">{{item.cost}}</text><text class="mall-card-cost-unit">积分</text></view>
-        <view class="mall-card-btn">{{item.disabled ? '积分不足' : '立即兑换'}}</view>
+        <button class="mall-card-btn" disabled="{{item.redeemed}}" data-id="{{item.id}}" catchtap="bindRedeemTap">{{item.redeemed ? '已兑换' : !profileComplete ? '完善资料' : item.disabled ? '积分不足' : '立即兑换'}}</button>
       </view>
     </view>
-    <view wx:if="{{isLoad && !items.length && !error}}" class="mall-empty"><text class="icon-present mall-empty-icon"></text><text class="mall-empty-title">商品待上架</text><text>上架后即可用积分兑换，已兑换的券不受影响</text></view>
+    <view wx:if="{{shopEmpty && !error}}" class="mall-empty"><text class="icon-present mall-empty-icon"></text><text class="mall-empty-title">商品待上架</text><text>上架后即可用积分兑换，已兑换的券不受影响</text></view>
   </block>
 
   <block wx:else>
@@ -107,3 +108,4 @@
   </view>
 </view>
 <message-popup />
+<app-dialog id="app-dialog" />

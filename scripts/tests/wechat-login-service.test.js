@@ -6,7 +6,7 @@ const APPID = 'wx3d8dc6fb0e764ec7';
 const mobile = '13912345678';
 const profile = (scope = A) => ({ name: '新同学', mobile, pic: 'cloud://test/avatar.png', agreements:{accepted:true,userVersion:'2026-11-27',privacyVersion:'2026-11-27'},forms: [
   { mark: 'sex', val: '女' }, { mark: 'college', val: '计算机学院' },
-  { mark: 'sub', val: '软件工程' }, { mark: 'studentId', val: '20240001' }, { mark: 'studentCard', val: ['cloud://test/student-card.png'] }, { mark: 'disclaimer', val: true }, { mark: 'campus', val: scope.campusName }
+  { mark: 'sub', val: '软件工程' }, { mark: 'studentId', val: '202400000001' }, { mark: 'disclaimer', val: true }, { mark: 'campus', val: scope.campusName }
 ] });
 const readyUser = () => ({ USER_MINI_OPENID: 'new-user', USER_STATUS: 1, USER_NAME: '新同学',
   USER_MOBILE: mobile, USER_MOBILE_VERIFIED: true, USER_PROFILE_COMPLETE: true,
@@ -127,9 +127,10 @@ test('a direct profile edit cannot replace the phone with an unverified number',
 for (const mark of ['sex', 'college', 'sub', 'campus']) {
   test('server requires the registration field ' + mark + ' even when the page is bypassed', async () => {
     const f = await setup(); await f.putUser(); const input = profile();
+    const previous = structuredClone(f.row().USER_FORMS);
     input.forms = input.forms.filter(item => item.mark !== mark);
     await assert.rejects(tenant.run(A, () => f.passport().editBase('new-user', input)), /性别|学院|专业|校区|资料/);
-    assert.equal(f.row().USER_FORMS.length, 7);
+    assert.deepEqual(f.row().USER_FORMS, previous);
   });
 }
 
@@ -533,7 +534,7 @@ test('a new account can verify its phone through the cloud route before completi
   assert.equal(result.data.token.profileComplete, false);
 });
 
-test('both profile save routes enforce first registration and protect archived student proof', async () => {
+test('both profile save routes validate current fields and retire legacy card data safely', async () => {
   const f = await setup({ profilePhoneRequired: true });
   const Account = f.service('account_service');
   const cloudConfig = f.load('config/config.js');
@@ -548,35 +549,67 @@ test('both profile save routes enforce first registration and protect archived s
     input.pic = owned + 'avatar.jpg';
     await assert.rejects(call('editBase', input), /手机号/);
     await call('verifyProfilePhone', { code: 'phone-code' });
-    const incomplete = { ...input, agreements:{accepted:true,userVersion:'2026-11-27',privacyVersion:'2026-11-27'},forms: input.forms.filter(item => !['studentId', 'studentCard', 'disclaimer'].includes(item.mark)) };
+    const incomplete = { ...input, agreements:{accepted:true,userVersion:'2026-11-27',privacyVersion:'2026-11-27'},forms: input.forms.filter(item => item.mark !== 'studentId') };
     for (const method of ['register', 'editBase']) await assert.rejects(call(method, incomplete), /学号/);
-    const card = input.forms.find(item => item.mark === 'studentCard');
-    card.val = ['https://example.test/invalid.jpg'];
-    await assert.rejects(call('editBase', input), /当前小程序/);
-    card.val = ['cloud://' + cloudConfig.CLOUD_ID + '/private/other/' + token.mediaGeneration + '/card.jpg'];
-    await assert.rejects(call('register', input), /其他账户/);
-    card.val = [owned + 'student.jpg'];
-    f.cloud.downloadFile = async () => ({ fileContent: Buffer.from([255, 216, 255, 217]) });
-    f.cloud.uploadFile = async ({ cloudPath }) => ({ fileID: 'cloud://' + cloudConfig.CLOUD_ID + '/' + cloudPath });
-    const saved = await call('register', input);
+    const forged = owned + 'new-card.jpg';
+    const outdated = { ...input, forms: [...input.forms, { mark: 'studentCard', val: [forged] }] };
+    f.cloud.downloadFile = async () => assert.fail('retired file fields must not be audited');
+    const saved = await call('register', outdated);
     assert.equal(saved.token.profileComplete, true);
-    // 注册资料完整后默认通过。
     assert.equal(saved.token.status, 1);
-    const archived = f.row().USER_FORMS.find(item => item.mark === 'studentCard').val[0];
-    assert.match(archived, /\/private-evidence\/new-user\//);
-    assert.equal((await call('register', input)).token.profileComplete, true);
-    // 学号可自行修改，但首次注册仍要求填写有效学号。
-    await assert.rejects(call('editBase', incomplete), /学生证审核通过后不能自行修改/);
-    card.val = [archived];
-    const changedId = { ...input, forms: input.forms.map(item => item.mark === 'studentId' ? { ...item, val: '20249999' } : item) };
+    assert.ok(!f.row().USER_FORMS.some(item => item.mark === 'studentCard'));
+
+    const archived = 'cloud://' + cloudConfig.CLOUD_ID + '/private-evidence/new-user/' + token.mediaGeneration + '/legacy.jpg';
+    const other = archived.replace('/new-user/', '/another-user/');
+    f.row().USER_FORMS.push({ mark: 'studentCard', val: [archived, other] });
+    f.row().USER_OBJ.studentCard = [archived, other];
+    const read = await tenant.run(A, () => f.passport().getMyDetail('new-user'));
+    assert.ok(!JSON.stringify(read).includes('studentCard'));
+    const changedId = { ...outdated, forms: outdated.forms.map(item => item.mark === 'studentId' ? { ...item, val: '202400009999' } : item) };
     assert.equal((await call('editBase', changedId)).token.status, 1);
-    assert.equal(f.row().USER_FORMS.find(item => item.mark === 'studentId').val, '20249999');
+    assert.equal(f.row().USER_FORMS.find(item => item.mark === 'studentId').val, '202400009999');
+    assert.ok(!JSON.stringify(f.row().USER_FORMS).includes('studentCard'));
+    assert.ok(!Object.hasOwn(f.row().USER_OBJ, 'studentCard'));
+    const tracked = [...f.table('account_media').values()].map(item => item.fileID);
+    assert.ok(tracked.includes(archived));
+    assert.ok(!tracked.includes(other) && !tracked.includes(forged));
     await assert.rejects(call('editBase', { ...changedId, mobile: '13812345678' }), /手机号已变化/);
     // 修改昵称保留正常账号状态。
     assert.equal((await call('editBase', { ...changedId, name: '新昵称' })).token.status, 1);
+
+    const deleted = [];
+    f.cloud.deleteFile = async ({ fileList }) => {
+      deleted.push(...fileList);
+      return { fileList: fileList.map(fileID => ({ fileID, status: 0 })) };
+    };
+    const account = new Account();
+    await account.requestCancellation('new-user', token.sessionToken);
+    [...f.table('account_session').values()].find(row => row.userId === 'new-user').cancelAt = Date.now() - 1;
+    assert.equal((await account.finalize('new-user')).complete, true);
+    assert.ok(deleted.includes(archived));
+    assert.ok(!deleted.includes(other) && !deleted.includes(forged));
   } finally {
     Object.assign(cloudConfig, { CLIENT_CHECK_CONTENT, ADMIN_CHECK_CONTENT });
   }
+});
+
+test('registration and profile edits reject non-twelve-digit student IDs and preserve leading zeros', async () => {
+  const f = await setup({ phoneLoginEnabled: false });
+  const passport = f.passport();
+  const input = profile();
+  const withStudentId = val => ({
+    ...input, forms: input.forms.map(item => item.mark === 'studentId' ? { ...item, val } : item)
+  });
+  const save = (method, val) => tenant.run(A, () => passport[method]('new-user', withStudentId(val)));
+  await tenant.run(A, () => passport.wechatIdentityLogin('new-user'));
+  const invalidIds = ['', '12345678901', '1234567890123', '12345678901A'];
+  for (const val of invalidIds) await assert.rejects(save('register', val), /学号须为12位数字/);
+  assert.equal((await save('register', '012345678901')).token.profileComplete, true);
+  for (const val of invalidIds) await assert.rejects(save('editBase', val), /学号须为12位数字/);
+  const storedId = () => f.row().USER_FORMS.find(item => item.mark === 'studentId').val;
+  assert.equal(storedId(), '012345678901');
+  await save('editBase', '001234567890');
+  assert.equal(storedId(), '001234567890');
 });
 
 test('basic mode can update a verified contact number without falsely preserving verification', async () => {

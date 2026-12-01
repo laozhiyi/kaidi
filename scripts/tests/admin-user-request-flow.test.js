@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
+const { runWithDialogs } = require('../test-support/dialog-mock.cjs');
 const { fixture } = require('../test-support/operations-fixture.cjs');
 const { harness, root } = require('../test-support/admin-console-harness.cjs');
 const copy = value => value == null ? value : JSON.parse(JSON.stringify(value));
@@ -72,7 +72,7 @@ function requestFixture() {
     if (cache.has(absolute)) return cache.get(absolute).exports;
     const module = { exports: {} };
     cache.set(absolute, module);
-    vm.runInNewContext(fs.readFileSync(absolute, 'utf8'), {
+    runWithDialogs(fs.readFileSync(absolute, 'utf8'), {
       module, Buffer, Date, process, global: { PID: 'crun' }, console: { log() {}, warn() {}, error() {} },
       require(name) {
         if (name === 'crypto') return require('node:crypto');
@@ -105,7 +105,7 @@ function requestFixture() {
   };
   function client(relative, dependencies) {
     const absolute = path.join(root, 'miniprogram', relative), module = { exports: {} };
-    vm.runInNewContext(fs.readFileSync(absolute, 'utf8'), { module, wx, setTimeout, clearTimeout, console: { log() {} }, require: dependencies }, { filename: absolute });
+    runWithDialogs(fs.readFileSync(absolute, 'utf8'), { module, wx, setTimeout, clearTimeout, console: { log() {} }, require: dependencies }, { filename: absolute });
     return module.exports;
   }
   const cloud = client('helper/cloud_helper.js', name => {
@@ -133,7 +133,7 @@ async function registered(f, approved = false) {
   assert.equal(login.token.phoneVerified, false);
   assert.equal(login.token.profileComplete, false);
   const result = await f.passport.register('sample-user-openid', { name: '同学[1]', mobile: '13900000001', pic: 'cloud://test/sample-avatar.png',
-    agreements:{accepted:true,userVersion:'2026-11-27',privacyVersion:'2026-11-27'},forms: [{ mark: 'sex', val: '男' }, { mark: 'college', val: '计算机学院' }, { mark: 'sub', val: '软件工程' }, { mark: 'studentId', val: '20240001' }, { mark: 'studentCard', val: ['cloud://test/student-card.png'] }, { mark: 'disclaimer', val: true },
+    agreements:{accepted:true,userVersion:'2026-11-27',privacyVersion:'2026-11-27'},forms: [{ mark: 'sex', val: '男' }, { mark: 'college', val: '计算机学院' }, { mark: 'sub', val: '软件工程' }, { mark: 'studentId', val: '202400000001' }, { mark: 'disclaimer', val: true },
       { mark: 'campus', title: '校区', val: '育才校区' }] });
   const id = f.store.key('crun', 'user', result.token.id);
   // 注册一律待审核；需要邀请码等已注册权益时，测试先把账号置为审核通过。
@@ -161,9 +161,7 @@ test('registered login reaches user details through the real request and model l
   assert.equal(detail.page.data.loading, false);
   assert.equal(detail.page.data.user.USER_NAME, '同学[1]');
   assert.notEqual(detail.page.data.user.USER_LOGIN_TIME, '未登录');
-  // 学生证是 owner-only 私有文件，详情必须拿到服务端签发的临时链接，而不是 cloud://。
-  assert.match(detail.page.data.profile.studentCard[0], /^https:\/\/tmp\.local\//);
-  assert.equal(detail.page.data.profile.studentCardNote, '');
+  assert.equal(detail.page.data.profile.registers.find(item => item.key === 'studentId').value, '202400000001');
   for (const status of [9, 1]) {
     await detail.page.bindStatus(tap({ status }));
     assert.equal(detail.page.data.user.USER_STATUS, status);
@@ -187,14 +185,16 @@ test('registered login reaches user details through the real request and model l
 });
 
 test('user detail shows a readable hint instead of a raw cloud file id when preview links cannot be issued', async () => {
-  const f = requestFixture(), { id } = await registered(f);
+  const f = requestFixture(), { id, row } = await registered(f);
+  row.USER_FORMS.push({ mark: 'payPic', title: '支付凭证', type: 'image', val: ['cloud://test/pay.png'] });
   f.failMedia(true);
   const detail = f.page('user/detail/admin_user_detail.js');
   await detail.page.onLoad({ id });
-  assert.equal(detail.page.data.profile.studentCard.length, 0);
-  assert.match(detail.page.data.profile.studentCardNote, /无法读取/);
   const profile = detail.page.data.profile;
-  const rendered = [...profile.studentCard, ...profile.others.flatMap(item => item.images), ...profile.others.map(item => item.displayValue)].join('|');
+  const payment = profile.others.find(item => item.key === 'payPic');
+  assert.equal(payment.images.length, 0);
+  assert.match(payment.displayValue, /无法读取/);
+  const rendered = [...profile.others.flatMap(item => item.images), ...profile.others.map(item => item.displayValue)].join('|');
   assert.ok(!rendered.includes('cloud://'), 'raw file ids must never be rendered as image sources');
 });
 
@@ -237,7 +237,7 @@ test('registration binds the invite immediately and every later review decision 
   await f.passport.register('sample-user-openid', { name: '被邀请人', mobile: '13900000003', pic: 'cloud://test/avatar.png',
     inviteCode: 'abc234',
     agreements:{accepted:true,userVersion:'2026-11-27',privacyVersion:'2026-11-27'},forms: [{ mark: 'sex', val: '男' }, { mark: 'college', val: '计算机学院' }, { mark: 'sub', val: '软件工程' },
-      { mark: 'studentId', val: '20240002' }, { mark: 'studentCard', val: ['cloud://test/card.png'] },
+      { mark: 'studentId', val: '202400000002' },
       { mark: 'disclaimer', val: true }, { mark: 'campus', title: '校区', val: '育才校区' }] });
 
   const acceptId = f.store.key('crun', 'invite-accept', 'sample-user-openid');
@@ -258,13 +258,13 @@ test('registration binds the invite immediately and every later review decision 
   await detail.page.onLoad({ id: userId });
   await detail.page.bindStatus(tap({ status: 1 }));
   assert.equal(f.table('invite').get(acceptId).INV_STATUS, 1, '审核通过即为邀请成功');
-  detail.page.bindReason({ detail: { value: '学生证不清晰' } });
+  detail.page.bindReason({ detail: { value: '学号需核对' } });
   await detail.page.bindStatus(tap({ status: 8 }));
   assert.equal(f.table('invite').get(acceptId).INV_STATUS, 2, '审核不通过不再计入邀请');
 });
 
 const profileForms = [{ mark: 'sex', val: '男' }, { mark: 'college', val: '计算机学院' }, { mark: 'sub', val: '软件工程' },
-  { mark: 'studentId', val: '20240003' }, { mark: 'studentCard', val: ['cloud://test/card.png'] },
+  { mark: 'studentId', val: '202400000003' },
   { mark: 'disclaimer', val: true }, { mark: 'campus', title: '校区', val: '育才校区' }];
 async function inviterCode(f, openid = 'inviter-openid') {
   f.table('user').set(openid + '-doc', { _id: openid + '-doc', _pid: 'crun', USER_MINI_OPENID: openid, USER_NAME: openid,

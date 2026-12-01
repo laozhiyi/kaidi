@@ -1,2 +1,3 @@
 <include src="../review/review_list.wxml" />
 <message-popup />
+<app-dialog id="app-dialog" />

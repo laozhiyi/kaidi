@@ -82,6 +82,10 @@ class ReviewService extends Base {
   async autoReview(tx, mail, id, now = Date.now()) {
     if (!mail || mail.MAIL_STATUS !== 9 || !mail.MAIL_USER_ID || !mail.MAIL_ACCEPT_USER_ID || mail.MAIL_USER_ID === mail.MAIL_ACCEPT_USER_ID) return 0;
     if (!(mail.MAIL_OVER_TIME > 0) || mail.MAIL_OVER_TIME > now - Mail.REVIEW_WINDOW_MS) return 0;
+    const pending = await store.database().collection(store.collection('feedback')).where({
+      _pid: this.getProjectId(), FB_ORDER_ID: id, FB_TYPE: 'complain', FB_STATUS: 0
+    }).limit(1).get();
+    if (pending.data.length) return 0;
     const next = { ...mail };
     let written = 0;
     for (const poster of [true, false]) {
@@ -116,7 +120,8 @@ class ReviewService extends Base {
         REVIEW_NAME: '匿名用户',
         REVIEW_PIC: '',
         REVIEW_SCORE: item.REVIEW_SCORE,
-        REVIEW_CONTENT: item.REVIEW_CONTENT || ''
+        REVIEW_CONTENT: item.REVIEW_CONTENT || '',
+        REVIEW_AUTO: item.REVIEW_AUTO === true
       };
     });
     return result;

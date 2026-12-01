@@ -28,13 +28,14 @@ Page({
     try {
       const data = await Ops.get('admin/operations_order', { id: this.data.id });
       if (!this._visible || seq !== this._seq) return;
-      this.setData({ detail: data && data._id ? UI.order(data) : null, notFound: !data || !data._id });
+      this.setData({ detail: data && data._id ? UI.order(data) : null, notFound: !data || !data._id,
+        resolutionIndex: 0, resolutions: data?.canCompleteException ? ['恢复原流程', '取消订单', '确认完成'] : ['恢复原流程', '取消订单'] });
     } catch (error) { if (this._visible && seq === this._seq) this.setData({ error: UI.message(error) }); }
     finally { if (this._visible && seq === this._seq) this.setData({ loading: false }); }
   },
   bindBack() { UI.back('orders'); },
   bindNote(e) { if (!this.data.busy) this.setData({ note: e.detail.value }); },
-  bindResolution(e) { const index = Number(e.detail.value); if (!this.data.busy && [0, 1, 2].includes(index)) this.setData({ resolutionIndex: index }); },
+  bindResolution(e) { const index = Number(e.detail.value); if (!this.data.busy && Number.isInteger(index) && index >= 0 && index < this.data.resolutions.length) this.setData({ resolutionIndex: index }); },
   bindPenaltyOption(e) { const index = Number(e.detail.value); if (!this.data.busy && index >= 0 && index < PENALTY_OPTIONS.length) this.setData({ penaltyIndex: index }); },
   bindPenaltyReason(e) { if (!this.data.busy) this.setData({ penaltyReason: e.detail.value }); },
   async bindOverduePenalty() {
@@ -63,6 +64,7 @@ Page({
   async bindDelete() {
     if (this.data.busy || this.data.loading || this.data.error || !this.data.detail || !UI.authorize(this)) return;
     if (this.data.isServiceAdmin) { Ops.error(new Error('客服账号没有删除订单的权限')); return; }
+    if (![9, 99].includes(this.data.detail.MAIL_STATUS)) { Ops.error(new Error('请先处理订单，完结或取消后才能删除')); return; }
     if (!await UI.confirm('删除订单', '删除后订单将不再显示，订单历史记录会保留。确定继续吗？')) return;
     this.setData({ busy: true });
     try {
@@ -76,6 +78,7 @@ Page({
   async bindProcess() {
     if (this.data.busy || this.data.loading || this.data.error || !UI.authorize(this) || !this.data.detail || !this.data.detail.canProcess) return;
     const detail = this.data.detail, note = this.data.note.trim();
+    if (detail.MAIL_STATUS === 3 && this.data.resolutionIndex === 2 && !detail.canCompleteException) return;
     if (!note) { Ops.error(new Error('请填写核实情况和处理依据')); return; }
     this.setData({ busy: true });
     try {

@@ -56,7 +56,7 @@
 		<view class="points-rule"><text class="points-dot"></text><text>好友完成首单，你和好友各得 300 积分</text></view>
 		<view class="points-rule"><text class="points-dot"></text><text>每次发单完成收货，自己得 100 积分</text></view>
 		<view class="points-rule"><text class="points-dot"></text><text>好友注册后下单即算「已使用」，完成首单后到账</text></view>
-		<view class="points-rule"><text class="points-dot"></text><text>积分可在「积分商城」兑换免费打印券等商品</text></view>
+		<view class="points-rule"><text class="points-dot"></text><text>「积分商城」现有 0 积分挂件，完善个人资料后即可兑换</text></view>
 	</view>
 
 	<!-- 邀请记录 -->
@@ -94,3 +94,4 @@
 
 </view>
 <message-popup />
+<app-dialog id="app-dialog" />

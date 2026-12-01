@@ -23,6 +23,7 @@
 .mall-card-copy { flex: 1; min-width: 0; }
 .mall-card-name { color: #1f2f4a; font-size: 31rpx; font-weight: 700; }
 .mall-card-desc { margin-top: 6rpx; color: #8b9aae; font-size: 22rpx; }
+.mall-card-limit { display: inline-block; margin-top: 8rpx; padding: 3rpx 10rpx; border-radius: 999rpx; background: #e8f1fc; color: #285f9f; font-size: 21rpx; white-space: nowrap; }
 .mall-progress { margin-top: 14rpx; }
 .mall-progress-bar { height: 10rpx; border-radius: 999rpx; background: #edf1f6; overflow: hidden; }
 .mall-progress-fill { height: 100%; min-width: 10rpx; border-radius: 999rpx; background: linear-gradient(90deg, #ffb35c, #ff7f45); }
@@ -31,9 +32,10 @@
 .mall-card-cost { color: #ff7f45; }
 .mall-card-cost-num { font-size: 40rpx; font-weight: 700; }
 .mall-card-cost-unit { margin-left: 4rpx; font-size: 22rpx; }
-.mall-card-btn { padding: 10rpx 24rpx; border-radius: 999rpx; background: linear-gradient(135deg, #4d93e3, #3170c0); color: #fff; font-size: 23rpx; }
+.mall-card-btn { margin: 0; padding: 10rpx 24rpx; border-radius: 999rpx; background: linear-gradient(135deg, #4d93e3, #3170c0); color: #fff; font-size: 23rpx; line-height: 1.5; white-space: nowrap; }
+.mall-card-btn::after { border: 0; }
 .mall-card-disabled .mall-card-icon { background: linear-gradient(135deg, #ffd3a3, #ffb38f); box-shadow: none; }
-.mall-card-disabled .mall-card-btn { background: #e6ebf2; color: #9aa7b8; }
+.mall-card-disabled .mall-card-btn, .mall-card .mall-card-btn[disabled] { background: #e6ebf2; color: #64748b; }
 
 /* 已兑换：票券样式 */
 .mall-ticket { position: relative; display: flex; align-items: stretch; margin-bottom: 20rpx; background: #fff; border-radius: 24rpx; box-shadow: 0 10rpx 26rpx rgba(45, 84, 133, .07); overflow: hidden; }
@@ -90,6 +92,9 @@
 .mall-icon-print { background: linear-gradient(135deg, #5aa2f0, #2f6fc2) !important; box-shadow: 0 8rpx 18rpx rgba(47, 111, 194, .28) !important; }
 .mall-icon-sto { background: linear-gradient(135deg, #ffb35c, #ff7a3a) !important; }
 .mall-icon-official { background: linear-gradient(135deg, #7b8cff, #4b5bd6) !important; box-shadow: 0 8rpx 18rpx rgba(75, 91, 214, .28) !important; }
+.mall-icon-charm { overflow: hidden; background: #f1f4f8; box-shadow: none; }
+.mall-card-icon.mall-icon-charm { width: 178rpx; height: 172rpx; }
+.mall-icon-charm .mall-icon-img { width: 100%; height: 100%; }
 .mall-card-disabled .mall-card-icon { opacity: .55; }
 
 /* 已兑换券：图标 + 券码；已使用整张变灰 */

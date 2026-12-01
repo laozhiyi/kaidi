@@ -24,3 +24,4 @@
   </view>
 </view>
 <message-popup />
+<app-dialog id="app-dialog" />

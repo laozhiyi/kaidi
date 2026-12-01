@@ -113,7 +113,9 @@ test('visible feedback UI uses WeChat QR and neutral feedback labels',()=>{
  const xml=fs.readFileSync(path.join(root,'miniprogram/projects/crun/cmpts/aftersales_card/aftersales_card.wxml'),'utf8');
  assert.match(xml,/show-menu-by-longpress/);assert.match(xml,/保存二维码/);assert.doesNotMatch(xml,/QQ|复制群号/);
  for(const file of ['pages/my/index/my_index.wxml','pages/feedback/index/feedback_index.wxml']){
-  const source=fs.readFileSync(path.join(root,'miniprogram/projects/crun',file),'utf8');assert.match(source,/意见反馈/);assert.doesNotMatch(source,/投诉/);
+  const source=fs.readFileSync(path.join(root,'miniprogram/projects/crun',file),'utf8');assert.match(source,/意见反馈/);
+  if (file.includes('/feedback/')) assert.match(source,/待收货订单提交此类投诉后会暂停结算/);
+  else assert.doesNotMatch(source,/投诉/);
  }
  const {UI}=harness(page,()=>[]);assert.match(UI.url('aftersales'),/admin_aftersales_settings$/);
 });

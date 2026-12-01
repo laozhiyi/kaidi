@@ -1,0 +1,42 @@
+<template name="dialog-body">
+	<view wx:if="{{content}}" class="dialog-copy">{{content}}</view>
+	<image wx:if="{{image && !profileSummary}}" class="dialog-image" mode="aspectFill" src="{{image}}" aria-label="头像" />
+	<view wx:if="{{rows.length}}" class="dialog-summary">
+		<view wx:for="{{rows}}" wx:key="label" class="dialog-row">
+			<text class="dialog-label">{{item.label}}</text>
+			<text class="dialog-value">{{item.value}}</text>
+		</view>
+	</view>
+</template>
+<template name="dialog-menu">
+	<view class="dialog-menu">
+		<button wx:for="{{itemList}}" wx:key="*this" class="dialog-option" style="{{itemColor ? 'color:' + itemColor : ''}}" catchtap="bindSelect" data-id="{{id}}" data-index="{{index}}">{{item}}</button>
+	</view>
+</template>
+<view wx:if="{{dialog}}" class="dialog-mask {{dialog.kind === 'sheet' ? 'dialog-mask-sheet' : ''}}">
+	<view class="dialog-backdrop" catchtouchmove="stop" catchtap="bindBackdrop" data-id="{{dialog.id}}"></view>
+	<view wx:if="{{dialog.kind === 'modal'}}" class="dialog-card {{dialog.profileSummary ? 'dialog-profile' : ''}}" role="dialog" aria-label="{{dialog.title || dialog.content}}">
+		<view wx:if="{{dialog.title || dialog.profileSummary && dialog.image}}" class="dialog-heading">
+			<view wx:if="{{dialog.title}}" class="dialog-title">{{dialog.title}}</view>
+			<image wx:if="{{dialog.profileSummary && dialog.image}}" class="dialog-profile-avatar" mode="aspectFill" src="{{dialog.image}}" aria-label="头像" />
+		</view>
+		<scroll-view wx:if="{{dialog.scrollBody}}" scroll-y class="dialog-body dialog-scroll">
+			<template is="dialog-body" data="{{...dialog}}" />
+		</scroll-view>
+		<view wx:elif="{{dialog.content || dialog.rows.length || dialog.image}}" class="dialog-body">
+			<template is="dialog-body" data="{{...dialog}}" />
+		</view>
+		<view class="dialog-actions">
+			<button wx:if="{{dialog.showCancel}}" class="dialog-button dialog-secondary" style="{{dialog.cancelColor ? 'color:' + dialog.cancelColor : ''}}" catchtap="bindCancel" data-id="{{dialog.id}}">{{dialog.cancelText}}</button>
+			<button class="dialog-button dialog-primary" style="{{dialog.confirmColor ? 'background-color:' + dialog.confirmColor : ''}}" catchtap="bindConfirm" data-id="{{dialog.id}}">{{dialog.confirmText}}</button>
+		</view>
+	</view>
+	<view wx:else class="dialog-card dialog-sheet" role="dialog" aria-label="{{dialog.title || '操作菜单'}}">
+		<view wx:if="{{dialog.title}}" class="dialog-title">{{dialog.title}}</view>
+		<scroll-view wx:if="{{dialog.itemList.length > 5}}" scroll-y class="dialog-menu-scroll">
+			<template is="dialog-menu" data="{{...dialog}}" />
+		</scroll-view>
+		<template wx:else is="dialog-menu" data="{{...dialog}}" />
+		<button class="dialog-button dialog-secondary dialog-sheet-cancel" catchtap="bindCancel" data-id="{{dialog.id}}">{{dialog.cancelText}}</button>
+	</view>
+</view>

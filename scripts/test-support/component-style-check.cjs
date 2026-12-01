@@ -5,13 +5,14 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { spawnSync } = require('node:child_process');
 
-// Components named by the device log. Include imported sheets in the compiler check.
+// Include imported sheets in the compiler check.
 const components = [
   'projects/crun/cmpts/deadline_picker/deadline_picker',
   'cmpts/public/img/img_upload_cmpt',
   'cmpts/public/rows/rows_cmpt',
   'projects/crun/cmpts/campus_selector/campus_selector',
   'projects/crun/cmpts/message_popup/message_popup',
+  'cmpts/public/dialog/dialog_cmpt',
   'cmpts/public/car_number/car_number_cmpt',
   'projects/crun/pages/mail/add/mail_add_embedded',
   'custom-tab-bar/index'
@@ -53,7 +54,7 @@ function diagnostics(compiler, mini) {
 function check(compiler, mini) {
   const results = diagnostics(compiler, mini);
   for (const result of results) assert.equal(result.invalid, null, result.component + ': ' + result.invalid);
-  console.log('组件 WXSS 检查通过：' + results.length + ' 个日志涉及组件及其导入样式，无非法选择器。');
+  console.log('组件 WXSS 检查通过：' + results.length + ' 个组件及其导入样式，无非法选择器。');
   return results;
 }
 module.exports = { components, diagnostics, check };

@@ -6,15 +6,32 @@
  </view>
  <view class="od-content">
   <view wx:if="{{mail.MAIL_PAYMENT_MODE === 'adapay' && mail.myaccept && mail.MAIL_STATUS === 9}}" class="od-card">
-   <view class="od-section-title">{{mail.MAIL_EARNINGS_STATUS === 'settled' ? '报酬已分账' : '报酬分账处理中'}}</view>
+   <view class="od-section-title">{{mail.MAIL_EARNINGS_STATUS === 'settled' ? '报酬已分账' : mail.MAIL_EARNINGS_STATUS === 'failed' ? '报酬分账失败，待财务核对' : '报酬分账处理中'}}</view>
    <view class="od-caption">收益由支付机构按账户配置结算至本人银行卡，分账成功不代表银行已到账。</view>
   </view>
+  <view wx:if="{{ui.feeRows.length}}" class="od-card">
+   <view class="od-section-title">{{ui.refundStatus ? '逐笔退款' : '费用明细'}}</view>
+   <view wx:for="{{ui.feeRows}}" wx:key="key" class="od-body-text">{{item.label}} ¥{{item.amount}}{{item.earning ? ' · 骑手报酬 ¥' + item.earning : ''}}{{item.result ? ' · ' + item.result : ''}}</view>
+   <view wx:if="{{!ui.refundStatus && mail.myaccept && mail.MAIL_PAYMENT_MODE === 'adapay'}}" class="od-caption">有效付款逐笔按九成向下取整到分，合计骑手报酬 ¥{{ui.commission.net}}。</view>
+  </view>
+  <view wx:if="{{ui.participant && (ui.goodsAmount || ui.canAddGoodsReceipt)}}" class="od-card">
+   <view class="od-section-title">代买商品款</view>
+   <view wx:if="{{ui.goodsAmount}}" class="od-body-text">实付 ¥{{ui.goodsAmount}} · {{ui.goodsPending ? '待骑手确认收款' : '已确认收款'}}</view>
+   <view wx:if="{{ui.goodsPending}}" class="od-caption">骑手确认收到商品款后，订单才能完结。</view>
+   <view class="od-media"><image wx:for="{{mail.MAIL_MEDIA.goodsReceipt}}" wx:key="*this" class="od-photo" src="{{item}}" mode="aspectFill" data-url="{{item}}" data-group="goodsReceipt" bindtap="bindPreviewImageTap"/></view>
+   <button wx:if="{{priceActions && ui.canAddGoodsReceipt}}" class="od-price-btn" bindtap="bindPanel" data-action="buy_receipt" disabled="{{actionDisabled}}">补登记商品款与小票</button>
+   <button wx:if="{{priceActions && ui.canConfirmGoodsPayment}}" class="od-price-btn od-price-btn-main" bindtap="bindConfirmGoodsPaymentTap" disabled="{{actionDisabled}}">确认已收到商品款</button>
+  </view>
+  <view wx:if="{{ui.pickupInfoUpdatedAt}}" class="od-alert"><text class="icon-info"></text><text class="od-alert-copy">取件信息已于 {{ui.pickupInfoUpdatedAt}} 更新，请核对下方最新的取件点、取件码或截图。</text></view>
   <view wx:if="{{ui.priceAdjust.visible}}" class="od-card od-price-card od-price-{{ui.priceAdjust.tone || 'idle'}}">
    <block wx:if="{{ui.priceAdjust.hasRecord}}">
     <view class="od-price-head"><text class="od-price-title">{{ui.priceAdjust.title}}</text><text wx:if="{{ui.priceAdjust.pending}}" class="od-price-badge">待处理</text></view>
     <view class="od-price-amount"><text class="od-price-from">¥{{ui.priceAdjust.from}}</text><text class="od-price-arrow">→</text><text class="od-price-to">¥{{ui.priceAdjust.to}}</text></view>
     <view wx:if="{{ui.priceAdjust.reason}}" class="od-price-reason">理由：{{ui.priceAdjust.reason}}</view>
     <view class="od-price-note">{{ui.priceAdjust.note}}</view>
+    <view wx:if="{{ui.priceAdjust.countdown}}" class="od-price-note">补差价剩余 {{ui.priceAdjust.countdown}}</view>
+    <view wx:if="{{ui.priceAdjust.images.length}}" class="od-upload-grid"><image wx:for="{{ui.priceAdjust.images}}" wx:key="*this" class="od-upload-photo" src="{{item}}" mode="aspectFill" bindtap="bindPreviewEvidence" data-url="{{item}}"/></view>
+    <video wx:if="{{ui.priceAdjust.video}}" class="od-video-player" src="{{ui.priceAdjust.video}}" show-center-play-btn/>
    </block>
    <block wx:if="{{priceActions}}">
     <view wx:if="{{ui.priceAdjust.canRespond}}" class="od-price-actions"><button class="od-price-btn" bindtap="bindPriceRespond" data-decision="reject" disabled="{{actionDisabled}}">拒绝</button><button class="od-price-btn od-price-btn-main" bindtap="bindPriceRespond" data-decision="agree" disabled="{{actionDisabled}}">同意调价</button></view>
@@ -27,22 +44,22 @@
    <view class="od-price-head"><text class="od-price-title">{{ui.modifyRequest.title}}</text><text wx:if="{{ui.modifyRequest.pending}}" class="od-price-badge">待处理</text></view>
    <view wx:if="{{ui.modifyRequest.oldPickup && ui.modifyRequest.newPickup && ui.modifyRequest.oldPickup !== ui.modifyRequest.newPickup}}" class="od-modify-diff"><text class="od-modify-from">{{ui.modifyRequest.oldPickup}}</text><text class="od-price-arrow">→</text><text class="od-modify-to">{{ui.modifyRequest.newPickup}}</text></view>
    <view wx:if="{{ui.modifyRequest.timeChanged}}" class="od-modify-diff"><text class="od-modify-from">原送达：{{ui.modifyRequest.oldExpect}}</text><text class="od-price-arrow">→</text><text class="od-modify-to">新送达：{{ui.modifyRequest.newExpect}}</text></view>
+   <view wx:if="{{ui.modifyRequest.oldAddress !== ui.modifyRequest.newAddress}}" class="od-modify-diff"><text class="od-modify-from">原地址：{{ui.modifyRequest.oldAddress}}</text><text class="od-price-arrow">→</text><text class="od-modify-to">新地址：{{ui.modifyRequest.newAddress}}</text></view>
    <view wx:if="{{ui.modifyRequest.summary}}" class="od-price-reason">变更：{{ui.modifyRequest.summary}}</view>
    <view class="od-price-note">{{ui.modifyRequest.note}}</view>
    <view wx:if="{{priceActions && ui.modifyRequest.canRespond}}" class="od-price-actions"><button class="od-price-btn" bindtap="bindModifyRespond" data-decision="reject" disabled="{{actionDisabled}}">不同意（释放订单）</button><button class="od-price-btn od-price-btn-main" bindtap="bindModifyRespond" data-decision="agree" disabled="{{actionDisabled}}">同意修改</button></view>
    <view wx:elif="{{!priceActions && ui.modifyRequest.canRespond}}" class="od-price-actions"><button class="od-price-btn od-price-btn-main" bindtap="bindManageTap">前往处理</button></view>
   </view>
-  <view wx:if="{{ui.exceptionGuidance}}" class="od-alert"><text class="icon-info"></text><text>发现订单异常时，点击下方“更多”申请进入订单异常状态。可电话联系双方说明情况；处理完成后，由异常申请者在下方选择取消订单异常。{{ui.exceptionAfterPickup ? '取件后双方无法自行取消订单，请联系客服处理。' : ''}}</text></view>
-  <view wx:elif="{{mail.overdue}}" class="od-alert"><text class="icon-info"></text><text class="od-alert-copy">{{mail.myaccept ? '本单已超过预计送达时间，请尽快取件或送达；超时送达时须填写理由。' : '已超过预计送达时间，可联系骑手确认进度或通过“更多”提交异常。'}}</text><button wx:if="{{priceActions && ui.canExplainOverdue}}" class="od-alert-btn" bindtap="bindPanel" data-action="overdue_reason" disabled="{{actionDisabled}}">{{ui.overdueDelivery ? '修改超时说明' : '说明超时理由'}}</button></view>
+  <view wx:if="{{mail.overdue}}" class="od-alert"><text class="icon-info"></text><text class="od-alert-copy">{{mail.myaccept ? '本单已超过预计送达时间，请尽快取件或送达；超时送达时须填写理由。' : '已超过预计送达时间，可联系骑手确认进度，或通过「意见反馈」说明情况。'}}</text><button wx:if="{{priceActions && ui.canExplainOverdue}}" class="od-alert-btn" bindtap="bindPanel" data-action="overdue_reason" disabled="{{actionDisabled}}">{{ui.overdueDelivery ? '修改超时说明' : '说明超时理由'}}</button></view>
   <view class="od-card">
    <view class="od-summary"><view class="od-summary-copy"><view class="od-section-title">{{mail.MAIL_OBJ.title || '快递代取'}}</view><view class="od-campus"><text class="icon-location"></text>{{mail.MAIL_OBJ.campus || '校区待确认'}}</view><view wx:if="{{ui.serviceType !== 'buy'}}" class="od-tags"><text wx:for="{{ui.packages}}" wx:key="key" class="od-tag">{{item.label}} × {{item.count}}</text><text wx:if="{{!ui.packages.length}}" class="od-tag">共 {{ui.count}} 件</text></view></view><view class="od-fee"><view class="od-fee-label">{{ui.legacyPayment ? '订单金额' : ui.feeLabel}}</view><view class="od-price"><text>¥</text>{{ui.fee}}</view><view wx:if="{{ui.commission.visible}}" class="od-fee-split">{{ui.commission.label}} ¥{{ui.commission.net}}</view><text wx:if="{{ui.priceAdjust.supplementPaidText}}" class="od-fee-tip">含补差价 ¥{{ui.priceAdjust.supplementPaidText}}</text><text wx:if="{{mail.MAIL_PAYMENT_MODE !== 'offline'}}" class="od-fee-badge">{{(mail.MAIL_PAYMENT_MODE === 'wechat' || mail.MAIL_PAYMENT_MODE === 'adapay') ? (mail.MAIL_PAY_STATUS === 2 ? '已退款' : mail.MAIL_PAY_STATUS === 1 ? '微信已支付' : '微信待支付') : '结算待核对'}}</text></view></view>
    <view wx:if="{{!ui.participant && ui.expectAt}}" class="od-expect"><text class="icon-time"></text><text class="od-expect-label">期待送达</text><text class="od-expect-time">{{ui.expectAt}}</text></view>
    <view class="od-divider"></view>
-   <view class="od-route"><view class="od-route-stop"><view class="od-route-marker od-pickup">取</view><view class="od-route-copy"><view class="od-label">{{ui.serviceType === 'buy' ? '购买地点' : '取件地点'}}</view><view class="od-address">{{mail.MAIL_OBJ.address1 || '取件地点待补充'}}</view></view></view><view class="od-route-stop"><view class="od-route-marker od-dropoff">送</view><view class="od-route-copy"><view class="od-label">送达地点</view><view class="od-address">{{ui.deliveryAddress || '送达地点待补充'}}</view><view wx:if="{{!ui.participant}}" class="od-caption"><text class="icon-lock"></text> {{ui.serviceType === 'take' ? '联系人信息、取件码和取件截图仅接单后可见' : '联系人信息仅接单后可见'}}</view></view></view></view>
+   <view class="od-route"><view class="od-route-stop"><view class="od-route-marker od-pickup">取</view><view class="od-route-copy"><view class="od-label">{{ui.serviceType === 'buy' ? '购买地点' : '取件地点'}}</view><view class="od-address">{{mail.MAIL_OBJ.address1 || '取件地点待补充'}}</view></view></view><view class="od-route-stop"><view class="od-route-marker od-dropoff">送</view><view class="od-route-copy"><view class="od-label">送达地点</view><view class="od-address">{{ui.deliveryAddress || '送达地点待补充'}}</view><view wx:if="{{!ui.participant}}" class="od-caption"><text class="icon-lock"></text> {{ui.serviceType === 'take' ? '完整地址、联系人信息、取件码和取件截图仅接单后可见' : '完整地址和联系人信息仅接单后可见'}}</view></view></view></view>
    <view wx:if="{{ui.requirementText}}" class="od-meta"><view class="od-meta-row"><text class="od-meta-label">配送要求</text><text class="od-meta-value">{{ui.requirementText}}</text></view></view>
   </view>
 
-  <view wx:if="{{ui.participant}}" class="od-card od-contact"><view class="od-contact-avatar"><text class="icon-{{mail.mypost ? 'deliver' : 'people'}}"></text></view><view class="od-contact-copy"><view class="od-label">{{ui.contactRole}}</view><view class="od-contact-name">{{ui.contactName}}</view><view class="od-caption">{{ui.contactHidden ? '订单已完成，对方信息不再显示' : ui.hideContactCall ? '已送达，请通过“提醒发布人收货”通知对方' : (ui.phoneDisplay || (ui.status === 0 ? '接单后可电话联系' : '暂无联系电话'))}}</view><view wx:if="{{ui.secondaryContact}}" class="od-caption od-secondary-contact">第二联系方式：<text selectable>{{ui.secondaryContact}}</text> <text class="od-text-link" bindtap="bindCopySecondaryContactTap">复制</text></view></view><button wx:if="{{ui.phone && !ui.hideContactCall}}" class="od-call" bindtap="bindCallTap"><text class="icon-phone"></text> 联系</button></view>
+  <view wx:if="{{ui.participant}}" class="od-card od-contact"><view class="od-contact-avatar"><text class="icon-{{mail.mypost ? 'deliver' : 'people'}}"></text></view><view class="od-contact-copy"><view class="od-label">{{ui.contactRole}}</view><view class="od-contact-name">{{ui.contactName}}</view><view class="od-caption">{{ui.status === 99 ? '本单已取消，如有售后问题可通过下方「反馈」提交' : ui.contactHidden ? '订单已完成，对方信息不再显示' : ui.hideContactCall ? '已送达，请通过“提醒发布人收货”通知对方' : (ui.phoneDisplay || (ui.status === 0 ? '接单后可电话联系' : '暂无联系电话'))}}</view><view wx:if="{{ui.secondaryContact}}" class="od-caption od-secondary-contact">第二联系方式：<text selectable>{{ui.secondaryContact}}</text> <text class="od-text-link" bindtap="bindCopySecondaryContactTap">复制</text></view></view><button wx:if="{{ui.phone && !ui.hideContactCall}}" class="od-call" bindtap="bindCallTap"><text class="icon-phone"></text> 联系</button></view>
 
   <view wx:if="{{ui.serviceType === 'buy'}}" class="od-card"><view class="od-section-title">购买要求</view><view class="od-note">{{mail.MAIL_OBJ.goods}}</view><view class="od-note">数量：{{mail.MAIL_OBJ.buyQuantity}} 件</view><view class="od-note">商品总预算：¥{{mail.MAIL_OBJ.goodsBudget}}</view><view class="od-caption">商品款按实际小票支付给骑手，跑腿费另计；超出预算须先确认。</view></view>
   <view wx:if="{{ui.participant && ui.serviceType !== 'buy'}}" class="od-card">
@@ -78,18 +95,28 @@
   <view wx:if="{{ui.participant && mail.MAIL_DELIVERY_PROOF}}" class="od-card">
    <view class="od-heading"><text class="od-section-title">送达凭证</text><view class="od-proof-actions"><text class="od-badge-green">{{ui.deliveryModeLabel || '骑手已提交'}}</text><button wx:if="{{ui.canUpdateProof}}" class="od-proof-update" bindtap="bindUpdateProofTap" disabled="{{actionDisabled}}" aria-label="更新送达凭证">更新</button></view></view>
    <view wx:if="{{ui.mediaPurge.text}}" class="od-caption">{{ui.mediaPurge.text}}</view>
-   <view class="od-body-text">{{mail.MAIL_DELIVERY_PROOF.note || (ui.deliveryMode === 'face' ? '已当面交付给收件人' : '请核对物品是否已送达')}}</view>
+   <view wx:if="{{mail.MAIL_DELIVERY_PROOF.location}}" class="od-body-text">{{mail.MAIL_DELIVERY_PROOF.location.building}} · {{mail.MAIL_DELIVERY_PROOF.location.floor}} · {{mail.MAIL_DELIVERY_PROOF.location.landmark}}</view>
+   <view wx:if="{{mail.MAIL_DELIVERY_PROOF.note || !mail.MAIL_DELIVERY_PROOF.location}}" class="od-body-text">{{mail.MAIL_DELIVERY_PROOF.note || (ui.deliveryMode === 'face' ? '已当面交付给收件人' : '请核对物品是否已送达')}}</view>
+   <view wx:if="{{priceActions && ui.canRequestLocation}}" class="od-price-actions">
+    <button class="od-price-btn" bindtap="bindRequestLocationTap" disabled="{{actionDisabled}}">请骑手补充位置</button>
+   </view>
    <view wx:if="{{mail.MAIL_MEDIA.proof.length}}" class="od-media"><image wx:for="{{mail.MAIL_MEDIA.proof}}" wx:key="*this" class="od-photo" src="{{item}}" mode="aspectFill" data-url="{{item}}" data-group="proof" bindtap="bindPreviewImageTap"/></view>
    <view wx:if="{{ui.proofVideo}}" class="od-video"><video class="od-video-player" src="{{ui.proofVideo}}" object-fit="cover" show-center-play-btn enable-progress-gesture="{{false}}"/><text class="od-caption">送达视频 · 最长15秒</text></view>
    <view wx:if="{{ui.proofUpdatedAt}}" class="od-caption od-space-top">更新时间 {{ui.proofUpdatedAt}}</view>
    <view wx:elif="{{ui.deliveredAt}}" class="od-caption od-space-top">提交时间 {{ui.deliveredAt}}</view>
-   <view wx:if="{{ui.autoConfirmAt && ui.status === 2}}" class="od-caption od-space-top">送达满8小时（{{ui.autoConfirmAt}}）未确认将自动确认收货</view>
-   <view wx:if="{{ui.overdueDelivery}}" class="od-alert od-space-top"><text class="icon-time"></text><text>超时送达约 {{ui.overdueDelivery.overdueMinutes}} 分钟 · 骑手说明：{{ui.overdueDelivery.reason}}</text></view>
+   <view wx:if="{{ui.autoConfirmAt && ui.status === 2 && !ui.goodsPending}}" class="od-caption od-space-top">如仍未确认，将于 {{ui.autoConfirmAt}} 自动确认收货</view>
+   <view wx:if="{{ui.remindedAt}}" class="od-caption od-space-top">最近提醒时间：{{ui.remindedAt}}</view>
+   <view wx:if="{{ui.pickupCorrections.length}}" class="od-space-top">
+    <view class="od-label">换件记录</view>
+    <view wx:for="{{ui.pickupCorrections}}" wx:key="at" class="od-caption">退回错件 {{item.returned}} · {{item.repicked ? '重新取件 ' + item.repicked : '等待重新取件'}}</view>
+    <view wx:if="{{ui.correctionImages.length}}" class="od-upload-grid"><image wx:for="{{ui.correctionImages}}" wx:key="*this" class="od-upload-photo" src="{{item}}" mode="aspectFill" bindtap="bindPreviewEvidence" data-url="{{item}}"/></view>
+   </view>
+   <view wx:if="{{ui.overdueDelivery}}" class="od-alert od-space-top"><text class="icon-time"></text><text>超时送达约 {{ui.overdueDelivery.overdueMinutes}} 分钟 · 骑手说明：{{ui.overdueDelivery.reason}}{{ui.overdueDelivery.expected ? " · 新的预计到达 " + ui.overdueDelivery.expected : ""}}</text></view>
    <view wx:if="{{ui.overduePenalty}}" class="od-caption od-space-top">超时核验结果：{{ui.overduePenalty.deduct > 0 ? '扣除信誉分 ' + ui.overduePenalty.deduct + ' 分' : '不扣分'}}（{{ui.overduePenalty.reason}}）</view>
   </view>
   <view wx:if="{{ui.participant && mail.MAIL_EXCEPTION}}" class="od-card"><view class="od-heading"><text class="od-section-title">异常说明</text><text class="od-badge-amber">{{ui.status === 3 ? '处理中' : '已记录'}}</text></view><view class="od-exception-reason">{{mail.MAIL_EXCEPTION.reason}}</view><view class="od-body-text">{{mail.MAIL_EXCEPTION.note}}</view><view class="od-media"><image wx:for="{{mail.MAIL_MEDIA.exception}}" wx:key="*this" class="od-photo" src="{{item}}" mode="aspectFill" data-url="{{item}}" data-group="exception" bindtap="bindPreviewImageTap"/></view></view>
 
-  <view wx:if="{{ui.participant}}" class="od-card"><view class="od-section-title">订单信息</view><view class="od-meta"><view class="od-meta-row"><text class="od-meta-label">订单编号</text><view class="od-meta-value od-order-number"><text selectable>{{mail.MAIL_ID || mail._id}}</text><text class="od-text-link" bindtap="bindCopyOrderTap">复制</text></view></view><view class="od-meta-row"><text class="od-meta-label">发布时间</text><text class="od-meta-value">{{ui.createdAt || '时间待确认'}}</text></view><view wx:if="{{ui.expectAt}}" class="od-meta-row"><text class="od-meta-label">期待送达</text><text class="od-meta-value">{{ui.expectAt}}</text></view><view wx:if="{{ui.endAt}}" class="od-meta-row"><text class="od-meta-label">接单截止</text><text class="od-meta-value">{{ui.endAt}}</text></view></view><view wx:if="{{mail.MAIL_PAYMENT_MODE !== 'offline'}}" class="od-settlement" bindtap="bindNoticeTap"><text class="icon-info"></text><text>{{mail.MAIL_PAYMENT_MODE === 'adapay' ? '微信支付 · 报酬由支付机构分账结算' : mail.MAIL_PAYMENT_MODE === 'wechat' ? '微信支付 · 请勿重复支付跑腿费' : '结算方式待确认，请联系客服核对款项'}}</text><text class="icon-right"></text></view></view>
+  <view wx:if="{{ui.participant}}" class="od-card"><view class="od-section-title">订单信息</view><view class="od-meta"><view class="od-meta-row"><text class="od-meta-label">订单编号</text><view class="od-meta-value od-order-number"><text selectable>{{mail.MAIL_ID || mail._id}}</text><text class="od-text-link" bindtap="bindCopyOrderTap">复制</text></view></view><view class="od-meta-row"><text class="od-meta-label">发布时间</text><text class="od-meta-value">{{ui.createdAt || '时间待确认'}}</text></view><view wx:if="{{ui.expectAt}}" class="od-meta-row"><text class="od-meta-label">期待送达</text><text class="od-meta-value">{{ui.expectAt}}</text></view><view wx:if="{{ui.endAt}}" class="od-meta-row"><text class="od-meta-label">接单截止</text><text class="od-meta-value">{{ui.endAt}}</text></view></view><view wx:if="{{mail.MAIL_PAYMENT_MODE !== 'offline'}}" class="od-settlement" bindtap="bindNoticeTap"><text class="icon-info"></text><text>{{mail.MAIL_PAYMENT_MODE === 'adapay' ? '微信支付 · 报酬由支付机构分账结算' : mail.MAIL_PAYMENT_MODE === 'wechat' ? '微信支付 · 请勿重复支付跑腿费' : '结算方式待确认，可通过下方「反馈」核对款项'}}</text><text class="icon-right"></text></view></view>
 
   <view wx:if="{{mail.mypost && ui.history.length}}" class="od-card"><view class="od-section-title">订单动态</view><view class="od-timeline"><view wx:for="{{ui.history}}" wx:key="id" class="od-event"><view class="od-event-dot"></view><view class="od-event-copy"><view class="od-event-title">{{item.title}}</view><view wx:if="{{item.note}}" class="od-event-note">{{item.note}}</view><view class="od-caption">{{item.time}} · {{item.actor}}</view></view></view></view></view>
  </view>

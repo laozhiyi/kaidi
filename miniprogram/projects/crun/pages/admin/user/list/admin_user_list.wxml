@@ -14,3 +14,4 @@
   <view class="ac-list-footer"><button wx:if="{{hasMore}}" class="ac-secondary" bindtap="bindMore" loading="{{loading}}" disabled="{{loading}}">加载更多</button><text wx:if="{{list.length}}">已显示 {{list.length}} / {{total}} 位{{!hasMore && !loading?' · 已到底':''}}</text><text wx:elif="{{loading}}">正在读取用户…</text></view>
   <admin-nav active="users" />
 </view>
+<app-dialog id="app-dialog" />

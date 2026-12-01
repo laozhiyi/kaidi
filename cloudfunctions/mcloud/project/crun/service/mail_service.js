@@ -13,7 +13,8 @@ const deliveryAddress = require('./delivery_address.js');
 const sameRequestAction = (seenAction, action) => seenAction === action
  || action === 'modify' && ['modify', 'modify_propose'].includes(seenAction)
  || action === 'modify_respond' && ['modify_agree', 'modify_reject'].includes(seenAction);
-const REQUEST_ROUTES = {publish:'mail/insert',edit:'mail/edit',accept:'mail/accept',pickup:'mail/pickup',cancel:'mail/cancel',release:'mail/release',modify:'mail/modify',modify_propose:'mail/modify',modify_agree:'mail/modify_respond',modify_reject:'mail/modify_respond',deliver:'mail/deliver',overdue_reason:'mail/overdue_reason',update_proof:'mail/update_proof',price_propose:'mail/price_propose',price_respond:'mail/price_respond',price_paid:'mail/price_pay_status',confirm:'mail/finish',exception:'mail/exception',resolve_exception:'mail/resolve_exception',remind:'mail/remind',auto_confirm:'mail/auto_confirm',archive:'mail/del',hold:'admin/operations_hold',resolve:'admin/operations_resolve',overdue_penalty:'admin/operations_overdue_penalty',admin_delete:'admin/operations_delete_order'};
+const REQUEST_ROUTES = {publish:'mail/insert',edit:'mail/edit',accept:'mail/accept',pickup:'mail/pickup',cancel:'mail/cancel',release:'mail/release',modify:'mail/modify',modify_propose:'mail/modify',modify_respond:'mail/modify_respond',modify_agree:'mail/modify_respond',modify_reject:'mail/modify_respond',deliver:'mail/deliver',overdue_reason:'mail/overdue_reason',correct_pickup:'mail/correct_pickup',update_proof:'mail/update_proof',price_propose:'mail/price_propose',price_respond:'mail/price_respond',price_paid:'mail/price_pay_status',confirm:'mail/finish',exception:'mail/exception',resolve_exception:'mail/resolve_exception',remind:'mail/remind',auto_confirm:'mail/auto_confirm',archive:'mail/del',hold:'admin/operations_hold',resolve:'admin/operations_resolve',overdue_penalty:'admin/operations_overdue_penalty',admin_delete:'admin/operations_delete_order'};
+Object.assign(REQUEST_ROUTES,{request_delivery_location:'mail/request_delivery_location',buy_receipt:'mail/buy_receipt',confirm_goods_payment:'mail/confirm_goods_payment'});
 // 送达后 8 小时内未确认收货，由订单维护任务自动确认。
 const AUTO_CONFIRM_MS = 8 * 3600000;
 // 订单完成满 12 小时仍未评价的一方，由系统自动评 5 星；订单仍留在「已完成」，直到本人删除。
@@ -54,7 +55,7 @@ class MailService extends Base {
  _request(value) { if (typeof value !== 'string' || !/^[a-zA-Z0-9_-]{16,100}$/.test(value)) this.AppError('请求标识无效，请刷新后重试'); return value; }
  _isExceptionApplicant(mail, userId) {
   const exception = mail.MAIL_EXCEPTION;
-  if (!exception || typeof exception !== 'object' || !userId) return false;
+  if (!exception || typeof exception !== 'object' || !userId || exception.requiresReview || exception.feedbackId) return false;
   if (exception.applicantUserId) return exception.applicantUserId === userId;
   if (exception.reason === '管理员介入') return false;
   const event = (Array.isArray(mail.MAIL_HISTORY) ? mail.MAIL_HISTORY : []).filter(item => item && item.action === 'exception').slice(-1)[0];
@@ -99,7 +100,7 @@ class MailService extends Base {
  async _record(tx, mail, actor, action, requestId, note = '', fingerprint = '', sourceFingerprint = '', message = null) {
   await store.assertRequestScope(tx,this.getProjectId(),actor.adminId || actor.userId,REQUEST_ROUTES[action] || action,requestId);
   const now = Date.now(); const version = Number(mail.MAIL_VERSION || 0) + 1;
-  const event = { id:store.key(mail._id,version), action, status:mail.MAIL_STATUS, at:now, actor:actor.adminId ? 'admin' : actor.userId === mail.MAIL_USER_ID ? 'poster' : 'rider', note };
+  const event = { id:store.key(mail._id,version), action, status:mail.MAIL_STATUS, at:now, actor:actor.system ? 'system' : actor.adminId ? 'admin' : actor.userId === mail.MAIL_USER_ID ? 'poster' : 'rider', note };
   mail.MAIL_VERSION = version; mail.MAIL_EDIT_TIME = now;
   mail.workerShard=parseInt(store.key(mail._id).slice(0,8),16)%16;
   mail.MAIL_HISTORY = [...(Array.isArray(mail.MAIL_HISTORY) ? mail.MAIL_HISTORY : []),event].slice(-100);
@@ -134,13 +135,14 @@ class MailService extends Base {
    const currentUser = await this._actor(tx,{userId,user,allowPending:true}); const old = await store.get(tx,'mail',id);
    if (old) { if (old.MAIL_PUBLISH_FINGERPRINT!==fingerprint) this.AppError('相同请求标识不能提交不同内容'); if (old._pid !== this.getProjectId() || old.MAIL_USER_ID !== userId) this.AppError('订单标识冲突'); return {id:old.MAIL_ID,_id:id,fee:old.MAIL_TOTAL_FEE/100,paymentMode:old.MAIL_PAYMENT_MODE}; }
    if (!Agreements.currentUser(currentUser.USER_AGREEMENTS)) this.AppError('请到个人资料阅读并确认新版用户服务协议与隐私政策后再发单');
-   if (!TenantService.isPublicCampus(store.scope() || {})) this.AppError('该校区暂未开放发单');
+   if (store.scope()?.campus?.enabled === false || !TenantService.isPublicCampus(store.scope() || {})) this.AppError('该校区暂未开放发单');
    if(await store.get(tx,'order_request',store.key(this.getProjectId(),userId,input.requestId)))this.AppError('请求标识已被使用');
    await store.assertRequestOpen(tx,this.getProjectId(),userId,REQUEST_ROUTES.publish,input.requestId);
    await store.limitInTransaction(tx,this.getProjectId(),userId,'publish',10,60000);
    const config = await new ConfigService().getConfig(tx);
    if (config.paymentMode === 'unavailable') this.AppError('微信支付暂不可用，订单未发布，请联系管理员');
    const normalized=rules.validateForms(input.forms,config,Date.now());this._assertOrderPhone(currentUser,normalized.obj.tel);rules.requireOpen(config,Date.now());
+   if (config.paymentMode === 'wechat') require('./payment_service.js').assertWechatEarningsAmount(normalized.totalFee);
    await this._quota(tx,userId,'poster',id,true,config.maxOpenOrders,seed);
    const orderNo = 'MAIL' + id.slice(0, 28);
    const mail = { _id:id,_pid:this.getProjectId(),MAIL_ID:orderNo,MAIL_PUBLISH_FINGERPRINT:fingerprint,MAIL_STATUS:['wechat','adapay'].includes(config.paymentMode) ? -1 : 0,MAIL_USER_ID:userId,MAIL_USER_NAME:user.USER_NAME,MAIL_ACCEPT_USER_ID:'',MAIL_ORDER:9999,MAIL_CATE_ID:rules.SERVICES[normalized.obj.serviceType].id,MAIL_CATE_NAME:rules.SERVICES[normalized.obj.serviceType].name,MAIL_OBJ:normalized.obj,MAIL_FORMS:normalized.forms,MAIL_END_TIME:normalized.endTime,MAIL_EXPECT_START:normalized.expectStart,MAIL_EXPECT_TIME:normalized.expectTime,MAIL_TOTAL_FEE:normalized.totalFee,MAIL_PAYMENT_MODE:config.paymentMode,MAIL_PAY_NO:['wechat','adapay'].includes(config.paymentMode) ? orderNo : '',MAIL_PAY_STATUS:0,MAIL_ADD_TIME:now,MAIL_ACCEPT_TIME:0,MAIL_OVER_TIME:0,MAIL_DELIVERY_MINUTES:normalized.obj.urgent ? config.urgentMinutes : config.deliveryMinutes };
@@ -269,7 +271,7 @@ class MailService extends Base {
    if (Object.prototype.hasOwnProperty.call(patchMap,mark) && !nextForms.some(item=>item.mark===mark)) nextForms.push({mark,title,type,val:patchMap[mark]});
   }
   const acrossStation = state === 1 && pickupChanged && rules.pickupChangedAcrossStation(oldPoints, newPoints, config.locations && config.locations.pickupStations);
-  return { nextObj, nextForms, timePatch, summary: changeList.join('；'), acrossStation, needsConfirmation: acrossStation || Object.keys(timePatch).length > 0 };
+  return { nextObj, nextForms, timePatch, pickupInfoChanged:pickupChanged || proofChanged, summary: changeList.join('；'), acrossStation, needsConfirmation: acrossStation || Object.keys(timePatch).length > 0 };
  }
  async _change(userId, id, action, input = {}, adminId = '') {
   this._request(input.requestId); if (typeof id !== 'string' || !id || id.length > 100) this.AppError('订单标识无效');
@@ -286,11 +288,13 @@ class MailService extends Base {
    await store.limitInTransaction(tx,this.getProjectId(),adminId || userId,'order_action',30,60000);
    const config = await new ConfigService().getConfig(tx);
    const poster = mail.MAIL_USER_ID === userId, rider = mail.MAIL_ACCEPT_USER_ID === userId, oldRider = mail.MAIL_ACCEPT_USER_ID;
+   const acceptedAt = mail.MAIL_ACCEPT_TIME || 0;
    const state = mail.MAIL_STATUS, now = Date.now(); let note = '', message = null, recordAction = action, extraResult = {};
    if (action !== 'accept' && !adminId && !poster && !rider) this.AppError('无权限操作该订单');
+   if (action === 'pickup' && rider && state === 1) await this.expireSupplement(tx, mail, now);
    if (action === 'accept') {
     if (!Agreements.currentUser(currentUser.USER_AGREEMENTS)) this.AppError('请到个人资料阅读并确认新版用户服务协议与隐私政策后再接单');
-    if (!TenantService.isPublicCampus(store.scope() || {})) this.AppError('该校区暂未开放接单');
+    if (store.scope()?.campus?.enabled === false || !TenantService.isPublicCampus(store.scope() || {})) this.AppError('该校区暂未开放接单');
     rules.requireOpen(config,now);
     if (state !== 0 || mail.MAIL_ACCEPT_USER_ID) this.AppError('该订单已被接取或状态已变化，请查看其他订单');
     if (poster) this.AppError('不能接取自己发布的订单');
@@ -310,6 +314,8 @@ class MailService extends Base {
      }
     }
     await this._quota(tx,userId,'rider',id,true,config.maxActiveOrders,seed);
+    // 旧版本释放时未清除提醒标记，新的履约周期必须重新提醒。
+    mail.MAIL_OVERDUE_NOTIFIED = false;
     mail.MAIL_STATUS = 1; mail.MAIL_ACCEPT_USER_ID = userId; mail.MAIL_ACCEPT_USER_NAME = currentUser.USER_NAME; mail.MAIL_ACCEPT_TIME = now;
     // 期待送达时间是「最早 ~ 最晚」区间：在区间最晚时间内送达都不算超时。
     const expectEnd = Number(mail.MAIL_EXPECT_TIME) || 0;
@@ -321,8 +327,20 @@ class MailService extends Base {
     // 取件须留证：照片（最多10张）与视频（1段15秒）二选一，有其一即可。
     const proof = rules.images(input.images || []), video = rules.videos(input.videos || [])[0] || '';
     if (!proof.length && !video) this.AppError('取件请上传至少1张凭证照片或1段视频');
+    if (mail.MAIL_OBJ?.serviceType === 'buy') {
+     mail.MAIL_GOODS_PURCHASE=rules.goodsPurchase(input.goodsPaid,proof,now);
+     message={title:'代买商品已购齐，待结清商品款',content:'请核对订单中的小票与实付金额。发布者支付商品款后，由骑手确认收款，订单才可完结。'};
+    }
     mail.MAIL_PICKUP_PROOF = {images:proof, video, note:rules.text(input.note || '','取件说明',300,false), at:now};
     mail.MAIL_STATUS = 4; mail.MAIL_PICKUP_TIME = now;
+   } else if (action === 'buy_receipt') {
+    if (!rider || ![2,4].includes(state) || mail.MAIL_OBJ?.serviceType !== 'buy' || mail.MAIL_GOODS_PURCHASE) this.AppError('当前订单无法补登记商品款');
+    mail.MAIL_GOODS_PURCHASE=rules.goodsPurchase(input.goodsPaid,rules.images(input.images||[]),now);
+    message={title:'代买订单已补登记商品款',content:'请核对实付金额与小票，骑手确认收到商品款后订单才可完结。'};
+   } else if (action === 'confirm_goods_payment') {
+    if (!rider || ![2,4].includes(state) || mail.MAIL_OBJ?.serviceType !== 'buy' || !mail.MAIL_GOODS_PURCHASE || mail.MAIL_GOODS_PURCHASE.receivedAt) this.AppError('仅接单骑手可确认收到待结清的商品款');
+    mail.MAIL_GOODS_PURCHASE={...mail.MAIL_GOODS_PURCHASE,receivedAt:now};
+    message={title:'骑手已确认收到商品款',content:'商品款已结清，送达后可确认收货。'};
    } else if (action === 'price_propose') {
     if (!['offline','adapay'].includes(mail.MAIL_PAYMENT_MODE)) this.AppError('当前支付方式暂不支持协商调价');
     if (mail.MAIL_PAYMENT_MODE === 'adapay' && mail.MAIL_PAY_STATUS !== 1) this.AppError('订单尚未完成首笔付款，暂不能申请调价');
@@ -340,14 +358,21 @@ class MailService extends Base {
     const delta = to - from;
     if (mail.MAIL_PAYMENT_MODE === 'adapay' && Math.floor(delta * 9 / 10) < 1) this.AppError('加价金额至少为 ¥0.02');
     note = rules.text(input.reason || '','调价理由',100,true);
+    const images = rules.images(input.images || []), video = rules.videos(input.videos || [])[0] || '';
+    if (images.length > 1 || images.length && video) this.AppError('调价凭证请选择一张照片或一段视频');
     const base = old && Number.isSafeInteger(old.base) ? old.base : from;
-    mail.MAIL_PRICE_ADJUST = { status:'pending', from, to, delta, base, reason:note, at:now, count:count + 1 };
+    if (old && (old.images && old.images.length || old.video)) {
+     mail.MAIL_PRICE_EVIDENCE = [...(mail.MAIL_PRICE_EVIDENCE || []), { images:old.images || [], video:old.video || '' }];
+    }
+    mail.MAIL_PRICE_ADJUST = { status:'pending', from, to, delta, base, reason:note, at:now, count:count + 1, images, video };
     message = { only:'poster', title:'骑手申请调整费用', content:'骑手取件时发现包裹与所选大小不符，申请将费用由 ¥' + yuan(from) + ' 调整为 ¥' + yuan(to) + '，请在订单详情中同意或拒绝' };
    } else if (action === 'price_respond') {
     if (!poster || state !== 1) this.AppError('仅发布人可在骑手取件前处理调价申请');
     const pending = mail.MAIL_PRICE_ADJUST;
     if (!pending || !['pending','awaiting_payment'].includes(pending.status)) this.AppError('没有待处理的调价申请');
     if (!['agree','reject'].includes(input.decision)) this.AppError('处理方式无效');
+    if (input.quote !== String(pending.count)) this.AppError('调价报价已变化，请刷新后重新确认');
+    if (pending.status === 'awaiting_payment' && rules.supplementDeadline(pending) <= now) this.AppError('补差价已超时，请刷新订单');
     if (pending.status === 'awaiting_payment' && input.decision === 'agree') this.AppError('补差价支付单已生成，请直接完成补差价支付');
     const agree = input.decision === 'agree';
     if (agree && Number(mail.MAIL_TOTAL_FEE) !== pending.from) this.AppError('订单费用已变化，请刷新后重试');
@@ -397,6 +422,25 @@ class MailService extends Base {
     message = poster
      ? { recipients: [oldRider], title: '订单已被发布者释放', content: '释放理由：' + note + '。订单已恢复为待接单，不再由你配送。' }
      : { recipients: [mail.MAIL_USER_ID], title: '骑手已释放订单', content: '释放理由：' + note + '。' + (mail.MAIL_END_TIME > now ? '订单已恢复为待接单，等待其他骑手接单。' : '订单已过接单截止时间，将按过期处理。') };
+   } else if (action === 'correct_pickup') {
+    if (!rider || state !== 4 || (mail.MAIL_OBJ.serviceType || 'take') !== 'take' || !mail.MAIL_PICKUP_PROOF) this.AppError('仅配送中的快递代取骑手可记录换件');
+    const proof = mail.MAIL_PICKUP_PROOF;
+    const corrections = Array.isArray(proof.corrections) ? proof.corrections.slice() : [];
+    const open = corrections[corrections.length - 1];
+    if (input.step === 'return') {
+     if (open && !open.repickedAt) this.AppError('已有待重新取件的记录');
+     corrections.push({ returnedAt: now });
+     note = '骑手已将错件退回';
+    } else if (input.step === 'repick') {
+     if (!open || open.repickedAt) this.AppError('请先记录退回错件');
+     const images = rules.images(input.images || []);
+     if (images.length !== 1) this.AppError('请上传一张正确包裹的面单照片');
+     corrections[corrections.length - 1] = { ...open, repickedAt: now, images };
+     note = '骑手已重新取件并补传正确面单';
+     message = { only:'poster', title:'骑手已重新取件', content:'错件已退回，骑手已重新取件，请在订单详情核对正确包裹的面单。' };
+    } else this.AppError('换件操作无效');
+    mail.MAIL_PICKUP_PROOF = { ...proof, corrections };
+    if (!message) message = { recipients: [], title: note };
    } else if (action === 'modify') {
     if (!poster || ![1, 4].includes(state)) this.AppError('仅发布者可在骑手接单后、配送中修改订单信息');
     if (mail.MAIL_MODIFY_REQUEST && mail.MAIL_MODIFY_REQUEST.status === 'pending') this.AppError('已有待骑手确认的订单修改申请，请等待骑手处理或先释放/取消订单');
@@ -412,8 +456,14 @@ class MailService extends Base {
       if (expectEnd > 0 && releaseEndTime > expectEnd) this.AppError('接单截止时间不能晚于最晚送达时间');
      }
      const oldObj = mail.MAIL_OBJ || {};
+     const oldForms = this.getFormObj((mail.MAIL_FORMS || []).filter(Boolean));
+     const patch = Object.fromEntries(Object.entries(built.nextObj).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(oldObj[key])));
+     if (oldObj.addressPhase && !built.nextObj.addressPhase) patch.addressPhase = '';
      mail.MAIL_MODIFY_REQUEST = {
-      status: 'pending', patch: built.nextObj, forms: built.nextForms, timePatch: built.timePatch, summary: built.summary,
+      id: input.requestId, status: 'pending',
+      patch,
+      forms: built.nextForms.filter(item => JSON.stringify(item.val) !== JSON.stringify(oldForms[item.mark])),
+      timePatch: built.timePatch, summary: built.summary, pickupInfoChanged:built.pickupInfoChanged,
       timeChanged: Object.keys(built.timePatch).length > 0, acrossStation: built.acrossStation, releaseEndTime,
       oldExpectStart: Number(mail.MAIL_EXPECT_START)||0, oldExpectTime: Number(mail.MAIL_EXPECT_TIME)||0,
       newExpectStart: built.timePatch.MAIL_EXPECT_START || Number(mail.MAIL_EXPECT_START)||0, newExpectTime: built.timePatch.MAIL_EXPECT_TIME || Number(mail.MAIL_EXPECT_TIME)||0,
@@ -427,6 +477,7 @@ class MailService extends Base {
      extraResult = { mode: 'pending_rider', summary: built.summary };
     } else {
      mail.MAIL_OBJ = built.nextObj; mail.MAIL_FORMS = built.nextForms; Object.assign(mail,built.timePatch);
+     if (state === 1 && built.pickupInfoChanged) mail.MAIL_PICKUP_INFO_UPDATED_AT = now;
      note = built.summary;
      message = { recipients: [mail.MAIL_ACCEPT_USER_ID], title: '发布者已修改订单信息', content: built.summary };
      extraResult = { mode: 'applied', summary: built.summary };
@@ -436,12 +487,20 @@ class MailService extends Base {
     const pending = mail.MAIL_MODIFY_REQUEST;
     if (!pending || pending.status !== 'pending') this.AppError('没有待处理的订单修改申请');
     if (!['agree', 'reject'].includes(input.decision)) this.AppError('处理方式无效');
+    if (input.application !== (pending.id || String(pending.at || ''))) this.AppError('订单修改申请已变化，请刷新后重新确认');
     const agree = input.decision === 'agree';
     if (agree && pending.timeChanged && Number(pending.newExpectTime) <= now) this.AppError('申请的送达时间已过，请选择不同意并释放订单');
-    mail.MAIL_OBJ = pending.patch; mail.MAIL_FORMS = pending.forms;
+    const patch = { ...pending.patch };
+    delete patch.price;
+    mail.MAIL_OBJ = { ...mail.MAIL_OBJ, ...patch };
+    const forms = (pending.forms || []).filter(item => item.mark !== 'price');
+    const marks = new Set(forms.map(item => item.mark));
+    if (Object.prototype.hasOwnProperty.call(patch, 'addressPhase')) marks.add('addressPhase');
+    mail.MAIL_FORMS = (mail.MAIL_FORMS || []).filter(item => !marks.has(item.mark)).concat(forms);
     Object.assign(mail,pending.timePatch || {});
     mail.MAIL_MODIFY_REQUEST = { ...pending, status: agree ? 'agreed' : 'rejected', respondedAt: now };
     if (agree) {
+     if (pending.pickupInfoChanged || pending.acrossStation) mail.MAIL_PICKUP_INFO_UPDATED_AT = now;
      recordAction = 'modify_agree';
      note = '同意订单修改：' + pending.summary;
      message = { recipients: [mail.MAIL_USER_ID], title: '骑手已同意修改订单', content: '骑手已同意修改（' + pending.summary + '），订单将继续配送' };
@@ -469,7 +528,8 @@ class MailService extends Base {
     const mode = input.mode === 'face' ? 'face' : 'place';
     // 送达凭证同样是照片 / 视频二选一。
     const proof = rules.images(input.images || []), video = rules.videos(input.videos || [])[0] || '';
-    note = rules.text(input.note || '','送达说明',300,mode !== 'face');
+    const location = mode === 'place' && input.building ? { building: input.building, floor: input.floor, landmark: input.landmark } : null;
+    note = rules.text(input.note || '','送达说明',300,mode !== 'face' && !location);
     if (mode === 'place' && !proof.length && !video) this.AppError('放置指定位置请上传至少1张凭证照片或1段视频');
     const overdueMs = mail.MAIL_DUE_TIME > 0 && now > mail.MAIL_DUE_TIME ? now - mail.MAIL_DUE_TIME : 0;
     const overdueMinutes = overdueMs > 0 ? Math.ceil(overdueMs / 60000) : 0;
@@ -480,7 +540,7 @@ class MailService extends Base {
      mail.MAIL_OVERDUE_DELIVERY = { ...(mail.MAIL_OVERDUE_DELIVERY && typeof mail.MAIL_OVERDUE_DELIVERY === 'object' ? mail.MAIL_OVERDUE_DELIVERY : {}), overdueMinutes, dueAt: mail.MAIL_DUE_TIME, deliveredAt: now, reason: overdueReason };
      note = (note ? note + '；' : '') + '超时' + overdueMinutes + '分钟说明：' + overdueReason;
     }
-    mail.MAIL_DELIVERY_PROOF = {images:proof, video, note: rules.text(input.note || '', '送达说明', 300, mode !== 'face'), mode, at:now};
+    mail.MAIL_DELIVERY_PROOF = {images:proof, video, note: rules.text(input.note || '', '送达说明', 300, mode !== 'face' && !location), mode, at:now, ...(location ? {location} : {})};
     mail.MAIL_DELIVERED_TIME = now; mail.MAIL_STATUS = 2;
     mail.MAIL_AUTO_CONFIRM_AT = now + AUTO_CONFIRM_MS;
     message = overdueMinutes > 0
@@ -493,23 +553,42 @@ class MailService extends Base {
     const overdueMs = mail.MAIL_DUE_TIME > 0 && now > mail.MAIL_DUE_TIME ? now - mail.MAIL_DUE_TIME : 0;
     if (overdueMs <= 0) this.AppError('当前订单尚未超时');
     const reason = rules.text(input.reason || '', '超时理由', 300, true);
+    const eta = rules.text(input.eta || '', '新的预计到达时间', 16, true);
+    const expectedAt = rules.wallTime(eta);
+    if (!Number.isFinite(expectedAt) || expectedAt <= now) this.AppError('新的预计到达时间须晚于当前时间');
     const overdueMinutes = Math.ceil(overdueMs / 60000);
-    mail.MAIL_OVERDUE_DELIVERY = { ...(mail.MAIL_OVERDUE_DELIVERY && typeof mail.MAIL_OVERDUE_DELIVERY === 'object' ? mail.MAIL_OVERDUE_DELIVERY : {}), overdueMinutes, dueAt: mail.MAIL_DUE_TIME, explainedAt: now, reason };
+    mail.MAIL_OVERDUE_DELIVERY = { ...(mail.MAIL_OVERDUE_DELIVERY && typeof mail.MAIL_OVERDUE_DELIVERY === 'object' ? mail.MAIL_OVERDUE_DELIVERY : {}), overdueMinutes, dueAt: mail.MAIL_DUE_TIME, explainedAt: now, reason, expectedAt };
     note = '骑手超时说明：' + reason;
-    message = { only: 'poster', title: '骑手已说明订单超时原因', content: '订单超时约 ' + overdueMinutes + ' 分钟，骑手说明：' + reason };
+    message = { only: 'poster', title: '骑手已说明订单超时原因', content: '订单超时约 ' + overdueMinutes + ' 分钟，骑手说明：' + reason + '。预计到达：' + eta };
    } else if (action === 'update_proof') {
     if (!rider || state !== 2 || !mail.MAIL_DELIVERY_PROOF) this.AppError('仅待收货订单的接单骑手可更新送达凭证');
-    const proof = rules.images(input.images || []); note = rules.text(input.note || '','送达说明',300,mail.MAIL_DELIVERY_PROOF.mode !== 'face');
     const mode = mail.MAIL_DELIVERY_PROOF.mode === 'face' ? 'face' : 'place';
+    const location = mode === 'place' && input.building ? { building: input.building, floor: input.floor, landmark: input.landmark } : null;
+    const proof = rules.images(input.images || []); note = rules.text(input.note || '','送达说明',300,mode !== 'face' && !location);
     const video = rules.videos(input.videos === undefined ? (mail.MAIL_DELIVERY_PROOF.video ? [mail.MAIL_DELIVERY_PROOF.video] : []) : input.videos)[0] || '';
     if (mode === 'place' && !proof.length && !video) this.AppError('请至少保留1张送达照片或1段视频');
-    mail.MAIL_DELIVERY_PROOF = {...mail.MAIL_DELIVERY_PROOF,images:proof,video,note,updatedAt:now};
+    mail.MAIL_DELIVERY_PROOF = {...mail.MAIL_DELIVERY_PROOF,images:proof,video,note,updatedAt:now,...(location ? {location} : {})};
+   } else if (action === 'request_delivery_location') {
+    const proof = mail.MAIL_DELIVERY_PROOF;
+    if (!poster || state !== 2 || proof?.mode !== 'place' || !mail.MAIL_ACCEPT_USER_ID) this.AppError('仅待收货订单的发布者可请求补充放置位置');
+    if (Number(mail.MAIL_LOCATION_REQUEST_AT) > 0 && mail.MAIL_LOCATION_REQUEST_AT >= (proof.updatedAt || proof.at || 0)) this.AppError('已经请求骑手补充位置，请等待更新');
+    mail.MAIL_LOCATION_REQUEST_AT = now;
+    note = '发布者请求补充包裹放置位置';
+    message = { only:'rider', title:note, content:'请在订单送达凭证中补充楼栋、楼层和具体参照物。' };
    } else if (action === 'confirm') {
-    if (!poster || state !== 2) this.AppError('仅发布者可确认已送达订单'); mail.MAIL_STATUS = 9; mail.MAIL_OVER_TIME = now; mail.MAIL_POSTER_ARCHIVED = true; mail.MAIL_RIDER_ARCHIVED = true;
+    if (!poster || state !== 2) this.AppError('仅发布者可确认已送达订单');
+    if (rules.goodsPaymentPending(mail)) this.AppError('请先由骑手确认收到商品款');
+    mail.MAIL_STATUS = 9; mail.MAIL_OVER_TIME = now; mail.MAIL_POSTER_ARCHIVED = true; mail.MAIL_RIDER_ARCHIVED = true;
    } else if (action === 'exception') {
     if (![1,2,4].includes(state)) this.AppError('仅履约中的订单可申请异常');
-    const allowed = ['取件失败','取件码错误','联系不上','物品损坏','送错地址','订单异常','其他']; if (!allowed.includes(input.reason)) this.AppError('异常原因无效');
-    note = rules.text(input.note || '','异常说明',500,true); mail.MAIL_EXCEPTION = { reason:input.reason,note,images:rules.images(input.images || []),previousStatus:state,at:now,applicantUserId:userId,applicantRole:poster ? 'poster' : 'rider' }; mail.MAIL_STATUS = 3;
+    const allowed = ['取件失败','取件码错误','联系不上','物品损坏','送错地址','订单异常','其他','未收到']; if (!allowed.includes(input.reason)) this.AppError('异常原因无效');
+    if (input.reason === '未收到' && (!poster || state !== 2)) this.AppError('仅待收货订单的发布者可报告未收到');
+    const images = rules.images(input.images || []);
+    const damagedOnDelivery = input.reason === '物品损坏' && poster && state === 2;
+    if (damagedOnDelivery && new Set(images).size < 3) this.AppError('请依次上传外包装、面单和损坏部位三类照片');
+    note = rules.text(input.note || '','异常说明',500,true);
+    mail.MAIL_EXCEPTION = { reason:input.reason,note,images,previousStatus:state,at:now,applicantUserId:userId,applicantRole:poster ? 'poster' : 'rider',
+     ...(damagedOnDelivery || input.reason==='未收到' ? { requiresReview:true } : {}), ...(damagedOnDelivery ? { damageEvidence:true } : {}) }; mail.MAIL_STATUS = 3;
    } else if (action === 'hold') {
     if(!adminId || ![0,1,2,4].includes(state))this.AppError('仅管理员可将未结束订单转异常处理');
     note=rules.text(input.note || '', '人工介入依据',500,true);mail.MAIL_EXCEPTION={reason:'管理员介入',note,images:[],previousStatus:state,at:now,applicantUserId:'',applicantRole:'admin'};mail.MAIL_STATUS=3;
@@ -526,12 +605,21 @@ class MailService extends Base {
       : { title:'订单已取消', content:'异常申请人已取消订单，本次服务结束' };
     } else {
      if (!adminId) this.AppError('仅管理员可处理异常订单');
+     if (mail.MAIL_EXCEPTION?.feedbackId) {
+      const complaint = await store.get(tx,'feedback',mail.MAIL_EXCEPTION.feedbackId);
+      if (!complaint || complaint.FB_STATUS === 0) this.AppError('请先在投诉待办中完成核验并记录处理结论');
+     }
      note = rules.text(input.note || '','处理依据',500,true);
      if (!['resume','cancel','complete'].includes(input.resolution)) this.AppError('处理方式无效');
+     if (input.resolution === 'complete' && !rules.canCompleteException(mail)) this.AppError('完结前须核实接单骑手和送达凭证，请选择恢复流程或取消退款');
     }
     mail.MAIL_STATUS = input.resolution === 'resume' ? mail.MAIL_EXCEPTION.previousStatus : input.resolution === 'cancel' ? 99 : 9;
     if (![0,1,2,4,9,99].includes(mail.MAIL_STATUS)) this.AppError('异常订单原状态无效'); if (mail.MAIL_STATUS === 9) mail.MAIL_OVER_TIME = now;
-    if (mail.MAIL_STATUS === 2) { mail.MAIL_DELIVERED_TIME = now; mail.MAIL_AUTO_CONFIRM_AT = now + AUTO_CONFIRM_MS; }
+    if (mail.MAIL_STATUS === 2) {
+     const startedAt = Number(mail.MAIL_EXCEPTION.at) || now;
+     mail.MAIL_RECEIPT_PAUSED_MS = (Number(mail.MAIL_RECEIPT_PAUSED_MS) || 0) + Math.max(0, now - startedAt);
+     mail.MAIL_AUTO_CONFIRM_AT = Number(mail.MAIL_DELIVERED_TIME) > 0 ? Number(mail.MAIL_DELIVERED_TIME) + AUTO_CONFIRM_MS + mail.MAIL_RECEIPT_PAUSED_MS : 0;
+    }
     mail.MAIL_EXCEPTION = {...mail.MAIL_EXCEPTION,resolution:input.resolution,resolvedAt:now,resolvedBy:adminId || userId,resolvedByRole:adminId ? 'admin' : 'applicant',result:note};
    } else if (action === 'edit') {
     if (!poster || state !== 0) this.AppError('仅可编辑尚未被接取的订单');
@@ -575,11 +663,30 @@ class MailService extends Base {
     else if (state === 99 && poster) mail.MAIL_POSTER_ARCHIVED = true;
     else this.AppError('仅可删除已完成的本人订单');
    } else this.AppError('不支持的订单操作');
+   if (oldRider && !mail.MAIL_ACCEPT_USER_ID) {
+    await this._markOverdueNoticeRead(tx, { ...mail, MAIL_ACCEPT_USER_ID: oldRider }, now);
+    if (mail.MAIL_OVERDUE_DELIVERY) {
+     mail.MAIL_OVERDUE_HISTORY = [...(mail.MAIL_OVERDUE_HISTORY || []), { ...mail.MAIL_OVERDUE_DELIVERY, acceptedAt }];
+    }
+    if (mail.MAIL_OVERDUE_PENALTY) {
+     const penalty = { ...mail.MAIL_OVERDUE_PENALTY, acceptedAt, riderId: mail.MAIL_OVERDUE_PENALTY.riderId || oldRider };
+     mail.MAIL_OVERDUE_PENALTY_HISTORY = [...(mail.MAIL_OVERDUE_PENALTY_HISTORY || []), penalty];
+     mail.MAIL_OVERDUE_PENALTY_RIDERS = [...new Set((mail.MAIL_OVERDUE_PENALTY_RIDERS || []).concat(penalty.riderId))];
+    }
+    mail.MAIL_PICKUP_INFO_UPDATED_AT = 0;
+    mail.MAIL_OVERDUE_DELIVERY = null;
+    mail.MAIL_OVERDUE_PENALTY = null;
+    mail.MAIL_OVERDUE_NOTIFIED = false;
+   }
    if (mail.MAIL_STATUS !== 1 && mail.MAIL_PRICE_ADJUST && ['pending','awaiting_payment'].includes(mail.MAIL_PRICE_ADJUST.status)) {
     mail.MAIL_PRICE_ADJUST = { ...mail.MAIL_PRICE_ADJUST, status:'withdrawn', respondedAt:now };
    }
    if (mail.MAIL_STATUS === 0 && mail.MAIL_PRICE_ADJUST && mail.MAIL_PRICE_ADJUST.status !== 'archived') {
-    mail.MAIL_PRICE_ADJUST = { ...mail.MAIL_PRICE_ADJUST, status: 'archived', archivedAt: now };
+    const { images, video, ...adjust } = mail.MAIL_PRICE_ADJUST;
+    if (images && images.length || video) {
+     mail.MAIL_PRICE_EVIDENCE = [...(mail.MAIL_PRICE_EVIDENCE || []), { images:images || [], video:video || '' }];
+    }
+    mail.MAIL_PRICE_ADJUST = { ...adjust, status: 'archived', archivedAt: now };
    }
    if (mail.MAIL_STATUS !== 1 && Array.isArray(mail.MAIL_SUPPLEMENT_PAYMENTS) && mail.MAIL_SUPPLEMENT_PAYMENTS.some(x => x && x.status === 'pending')) {
     mail.MAIL_SUPPLEMENT_PAYMENTS = mail.MAIL_SUPPLEMENT_PAYMENTS.map(x => x && x.status === 'pending' ? { ...x, status: 'closed' } : x);
@@ -592,17 +699,34 @@ class MailService extends Base {
     await this._quota(tx,mail.MAIL_USER_ID,'poster',id,false,config.maxOpenOrders);
     if (oldRider) await this._quota(tx,oldRider,'rider',id,false,config.maxActiveOrders);
    }
-   // 发单人确认收货：与订单状态写在同一个事务里，记发单人 +100 与邀请首单 +300。
-   if (action === 'confirm' && mail.MAIL_STATUS === 9 && state !== 9) {
+   // 完单积分与订单状态在同一个事务内写入。
+   if (mail.MAIL_STATUS === 9 && state !== 9) {
     await new (require('./point_service.js'))().awardOrderCompleted(tx, mail, now);
    }
-   if (mail.MAIL_STATUS === 99 && ['wechat','adapay'].includes(mail.MAIL_PAYMENT_MODE) && mail.MAIL_PAY_STATUS === 1) mail.MAIL_REFUND_STATUS='pending';
+   if (mail.MAIL_STATUS === 99 && state !== 99 && ['wechat','adapay'].includes(mail.MAIL_PAYMENT_MODE) && mail.MAIL_PAY_STATUS === 1) {
+    mail.MAIL_REFUND_STATUS='pending';
+    const payNos=[mail.MAIL_PAY_NO,...(mail.MAIL_SUPPLEMENT_PAYMENTS||[]).filter(item=>item?.status==='paid').map(item=>item.payNo)].filter(Boolean);
+    for (const payNo of payNos) {
+     const record=await store.get(tx,'payment',payNo);
+     if (record?.state==='paid' && record.orderId===id) await store.set(tx,'payment',payNo,{...record,refundDueAt:record.refundDueAt||now,nextCheckAt:now});
+    }
+   }
    if (['overdue_reason', 'deliver'].includes(action)) await this._markOverdueNoticeRead(tx, mail, now);
    await this._record(tx,mail,actor,recordAction,input.requestId,note,store.key(input),input._sourceFingerprint || '',message);
    return {id,statusDesc:this.getStatusDesc(mail),...extraResult};
   });
   if (action === 'confirm' || action === 'resolve' && input.resolution === 'complete') await this._settleCompletedOrder(id);
   return result;
+ }
+ async expireSupplement(tx, mail, now) {
+  const adjust = mail.MAIL_PRICE_ADJUST;
+  const deadline = rules.supplementDeadline(adjust);
+  if (mail.MAIL_STATUS !== 1 || !adjust || adjust.status !== 'awaiting_payment' || !deadline || deadline > now) return false;
+  mail.MAIL_PRICE_ADJUST = { ...adjust, status:'expired', expiredAt:now };
+  mail.MAIL_SUPPLEMENT_PAYMENTS = (mail.MAIL_SUPPLEMENT_PAYMENTS || []).map(item => item && item.payNo === adjust.payNo && item.status === 'pending' ? { ...item, status:'closed' } : item);
+  await this._record(tx, mail, { userId:mail.MAIL_USER_ID }, 'price_expired', store.key('price_expired', mail._id, adjust.payNo),
+   '补差价超时，订单继续按原价配送', '', '', { title:'补差价已超时', content:'订单仍按 ¥' + yuan(adjust.from) + ' 计费，骑手可继续取件。' });
+  return true;
  }
  async _markOverdueNoticeRead(tx, mail, now) {
   if (!mail.MAIL_ACCEPT_USER_ID || !Array.isArray(mail.MAIL_HISTORY)) return;
@@ -615,7 +739,8 @@ class MailService extends Base {
  }
  async _settleCompletedOrder(id) {
   const order = await store.get(store.database(),'mail',id);
-  if (!order || order.MAIL_STATUS !== 9 || !['wechat','adapay'].includes(order.MAIL_PAYMENT_MODE) || order.MAIL_PAY_STATUS !== 1) return;
+  if (!order || order.MAIL_STATUS !== 9) return null;
+  if (!['wechat','adapay'].includes(order.MAIL_PAYMENT_MODE) || order.MAIL_PAY_STATUS !== 1) return 'offline';
   const payment = new (require('./payment_service.js'))();
   const list = [order.MAIL_PAY_NO, ...(Array.isArray(order.MAIL_SUPPLEMENT_PAYMENTS) ? order.MAIL_SUPPLEMENT_PAYMENTS.filter(x => x && ['paid','pending'].includes(x.status)).map(x => x.payNo) : [])].filter(Boolean);
   for (const payNo of list) {
@@ -625,6 +750,8 @@ class MailService extends Base {
     console.error('[earnings] automatic settlement pending',id,payNo,error.code || error.message);
    }
   }
+  const current = await store.get(store.database(),'mail',id);
+  return ['settled','paid','failed'].includes(current?.MAIL_EARNINGS_STATUS) ? current.MAIL_EARNINGS_STATUS : 'pending';
  }
  // 送达后 8 小时未确认收货，系统自动确认（见 maintenance_service）。
  static get AUTO_CONFIRM_MS() { return AUTO_CONFIRM_MS; }
@@ -633,6 +760,8 @@ class MailService extends Base {
  static get PRICE_ADJUST_MAX() { return PRICE_ADJUST_MAX; }
  async acceptMail(userId,id,input) { return this._change(userId,id,'accept',input); }
  async pickupMail(userId,id,input) { return this._change(userId,id,'pickup',input); }
+ async buyReceipt(userId,id,input) { return this._change(userId,id,'buy_receipt',input); }
+ async confirmGoodsPayment(userId,id,input) { return this._change(userId,id,'confirm_goods_payment',input); }
  async proposePrice(userId,id,input) { return this._change(userId,id,'price_propose',input); }
  async respondPrice(userId,id,input) { return this._change(userId,id,'price_respond',input); }
  async remindReceipt(userId,id,input = {}) {
@@ -645,6 +774,13 @@ class MailService extends Base {
    if (!mail || mail._pid !== this.getProjectId() || mail.MAIL_ADMIN_DELETED === true) this.AppError('订单不存在');
    mail._id = id;
    if (mail.MAIL_ACCEPT_USER_ID !== userId) this.AppError('仅接单骑手可提醒发布人收货');
+   const requestKey = store.key(this.getProjectId(),userId,input.requestId);
+   const seen = await store.get(tx,'order_request',requestKey), fingerprint = store.key(input);
+   if (seen) {
+    if (seen.orderId !== id || seen.action !== 'remind' || seen.fingerprint !== fingerprint) this.AppError('请求标识已被使用');
+    const remindedAt = Number(seen.createdAt);
+    return {id,reminded:true,remindedAt,nextRemindAt:remindedAt + REMIND_COOLDOWN_MS};
+   }
    if (mail.MAIL_STATUS !== 2) this.AppError('当前订单无需提醒收货');
    const now = Date.now(), last = Number(mail.MAIL_REMIND_AT) || 0;
    // 冷却期内不再推送，避免骑手连续点击把发布人的消息刷满。
@@ -659,8 +795,8 @@ class MailService extends Base {
    mail.MAIL_REMIND_AT = now;
    await store.set(tx,'mail',id,mail);
    await store.set(tx,'notification',store.key(eventId,mail.MAIL_USER_ID),{ _pid:this.getProjectId(), userId:mail.MAIL_USER_ID, orderId:id, title:'骑手提醒你确认收货', content:'骑手已送达，请核对后及时确认收货；送达满8小时将自动确认收货', action:'remind', createdAt:now, read:false, delivery:'pending', attempts:0, nextAttemptAt:now });
-   await store.set(tx,'order_request',store.key(this.getProjectId(),userId,input.requestId),{ _pid:this.getProjectId(), orderId:id, action:'remind', fingerprint:store.key(input), sourceFingerprint:input._sourceFingerprint || '', createdAt:now });
-   return {id,reminded:true,nextRemindAt:now + REMIND_COOLDOWN_MS};
+   await store.set(tx,'order_request',requestKey,{ _pid:this.getProjectId(), orderId:id, action:'remind', fingerprint, sourceFingerprint:input._sourceFingerprint || '', createdAt:now });
+   return {id,reminded:true,remindedAt:now,nextRemindAt:now + REMIND_COOLDOWN_MS};
   });
  }
  async cancelMail(userId,id,input) { return this._change(userId,id,'cancel',input); }
@@ -670,7 +806,9 @@ class MailService extends Base {
  async finishMail(userId,id,input) { return this._change(userId,id,'confirm',input); }
  async deliverMail(userId,id,input) { return this._change(userId,id,'deliver',input); }
  async explainOverdue(userId,id,input) { return this._change(userId,id,'overdue_reason',input); }
+ async correctPickup(userId,id,input) { return this._change(userId,id,'correct_pickup',input); }
  async updateDeliveryProof(userId,id,input) { return this._change(userId,id,'update_proof',input); }
+ async requestDeliveryLocation(userId,id,input) { return this._change(userId,id,'request_delivery_location',input); }
  async getDeliveryProofForUpdate(userId,id) {
   await this._user(userId);
   const mail = await MailModel.getOne(id);
@@ -743,6 +881,7 @@ class MailService extends Base {
     await store.set(tx,'order_request',requestKey,{_pid:this.getProjectId(),orderId:id,action:'admin_delete',fingerprint,createdAt:Date.now()});
     return {id,deleted:true};
    }
+   if (![9,99].includes(mail.MAIL_STATUS)) this.AppError('请先处理订单，完结或取消后才能删除');
    if (['wechat','adapay'].includes(mail.MAIL_PAYMENT_MODE) && (mail.MAIL_STATUS === -1 ||
       mail.MAIL_PAY_STATUS === 1 && !['paid','settled'].includes(mail.MAIL_EARNINGS_STATUS))) {
     this.AppError('微信支付订单请先结清报酬或原路退款，再删除');
@@ -763,10 +902,12 @@ class MailService extends Base {
  async updateMailForms() { this.AppError('请在提交订单前上传图片，并通过编辑订单更新，禁止独立覆盖表单'); }
  async viewMail(userId,id) {
   const mail = await MailModel.getOne(id); if (!mail || mail.MAIL_ADMIN_DELETED === true) return null;
+  if (store.scope()?.campus?.enabled === false && mail.MAIL_USER_ID !== userId && mail.MAIL_ACCEPT_USER_ID !== userId) return null;
   if (mail.MAIL_STATUS === -1 && mail.MAIL_USER_ID !== userId) return null;
   await new (require('./review_service.js'))().decorateOrders(userId, [mail]);
-  const result = rules.project(mail,userId);
-  if (result.mypost || result.myaccept) { await this._user(userId, { allowPending: result.mypost && !result.myaccept }); if (mail.MAIL_ACCEPT_USER_ID && mail.MAIL_STATUS !== 9) result.acceptUser = await UserModel.getOne({USER_MINI_OPENID:mail.MAIL_ACCEPT_USER_ID},'USER_NAME,USER_MOBILE'); }
+  const locations = (await new ConfigService().getConfig()).locations;
+  const result = rules.project(mail,userId,false,locations);
+  if (result.mypost || result.myaccept) { await this._user(userId, { allowPending: result.mypost && !result.myaccept }); if (mail.MAIL_ACCEPT_USER_ID && ![9,99].includes(mail.MAIL_STATUS)) result.acceptUser = await UserModel.getOne({USER_MINI_OPENID:mail.MAIL_ACCEPT_USER_ID},'USER_NAME,USER_MOBILE'); }
   if ((result.mypost || result.myaccept) && mail.MAIL_ACCEPT_USER_ID && mail.MAIL_ACCEPT_USER_ID !== mail.MAIL_USER_ID) result.MAIL_FEEDBACK_TARGET = {
    // 已完成订单双方匿名：反馈页只显示对方角色，不显示称呼。
    name: mail.MAIL_STATUS === 9 ? '匿名用户' : result.mypost ? mail.MAIL_ACCEPT_USER_NAME || '接单人' : mail.MAIL_USER_NAME || (mail.MAIL_OBJ || {}).poster || '发布者', role: result.mypost ? '接单人' : '发布者'
@@ -786,6 +927,7 @@ class MailService extends Base {
   const where = {and:{_pid:this.getProjectId(),MAIL_ADMIN_DELETED:['<>',true]}};
   const now = Date.now();
   if (search === '我的发布') sortType = 'my_post'; if (search === '我的接单') sortType = 'my_accept';
+  if (store.scope()?.campus?.enabled === false && !['my_post','my_accept','my_done','status','timeout','my_all'].includes(sortType)) this.AppError('该校区已停用，仅可查看本人存量订单');
   if (['my_post','my_accept','my_done','status','timeout','my_all'].includes(sortType)) {
    await this._user(userId, { allowPending: sortType !== 'my_accept' });
    if (sortType === 'my_post') { where.and.MAIL_USER_ID = userId; where.and.MAIL_POSTER_ARCHIVED = ['<>',true]; }
@@ -862,7 +1004,7 @@ class MailService extends Base {
   order = { ...order, _id: 'desc' };
   // Resolve submitted addresses and legacy milestone times before removing
   // private forms and event history from the response below.
-  const fields = '_id,_pid,MAIL_ID,MAIL_USER_ID,MAIL_ACCEPT_USER_ID,MAIL_STATUS,MAIL_END_TIME,MAIL_EXPECT_TIME,MAIL_ADD_TIME,MAIL_ACCEPT_TIME,MAIL_PICKUP_TIME,MAIL_OVER_TIME,MAIL_TOTAL_FEE,MAIL_BASE_FEE,MAIL_SUPPLEMENT_PAYMENTS,MAIL_PAYMENT_MODE,MAIL_PAY_STATUS,MAIL_REFUND_STATUS,MAIL_CATE_ID,MAIL_CATE_NAME,MAIL_DUE_TIME,MAIL_DELIVERED_TIME,MAIL_OBJ,MAIL_FORMS,MAIL_HISTORY,MAIL_VERSION,MAIL_PRICE_ADJUST,MAIL_MODIFY_REQUEST,MAIL_OVERDUE_DELIVERY,MAIL_OVERDUE_PENALTY';
+  const fields = '_id,_pid,MAIL_ID,MAIL_USER_ID,MAIL_ACCEPT_USER_ID,MAIL_STATUS,MAIL_END_TIME,MAIL_EXPECT_TIME,MAIL_ADD_TIME,MAIL_ACCEPT_TIME,MAIL_PICKUP_TIME,MAIL_OVER_TIME,MAIL_TOTAL_FEE,MAIL_BASE_FEE,MAIL_SUPPLEMENT_PAYMENTS,MAIL_PAYMENT_MODE,MAIL_PAY_STATUS,MAIL_REFUND_STATUS,MAIL_CATE_ID,MAIL_CATE_NAME,MAIL_DUE_TIME,MAIL_DELIVERED_TIME,MAIL_OBJ,MAIL_FORMS,MAIL_HISTORY,MAIL_VERSION,MAIL_PRICE_ADJUST,MAIL_MODIFY_REQUEST,MAIL_OVERDUE_DELIVERY,MAIL_OVERDUE_PENALTY,MAIL_GOODS_PURCHASE,MAIL_AUTO_CONFIRMED,MAIL_AUTO_CONFIRM_AT';
   const field = Object.keys(order)[0], direction = order[field];
   const cursor = input.cursor;
   if (cursor && (typeof cursor !== 'object' || cursor.field !== field || cursor.direction !== direction
@@ -886,9 +1028,10 @@ class MailService extends Base {
   const publicList = !['my_post','my_accept','my_done','status','timeout','my_all'].includes(sortType);
   const favorites = publicList ? (await new (require('./fav_service.js'))().orderStats(userId, result.list.map(row => row._id), result.list)).list : [];
   const favoriteMap = new Map(favorites.map(row => [row.id, row]));
+  const locations = (await new ConfigService().getConfig()).locations;
   result.list = result.list.map(row => {
-   const dto=rules.project(row,userId);
-   for(const key of ['MAIL_FORMS','MAIL_HISTORY','MAIL_EXCEPTION','MAIL_DELIVERY_PROOF'])delete dto[key];
+   const dto=rules.project(row,userId,false,locations);
+   for(const key of ['MAIL_FORMS','MAIL_HISTORY','MAIL_EXCEPTION','MAIL_DELIVERY_PROOF','MAIL_GOODS_PURCHASE'])delete dto[key];
    delete dto.MAIL_OBJ.imgUrls;delete dto.MAIL_OBJ.imgUrl;
    const favorite = favoriteMap.get(row._id);
    if (favorite) Object.assign(dto, { MAIL_FAV_CNT: favorite.count, MAIL_IS_FAV: favorite.isFav, MAIL_CAN_FAV: favorite.available });

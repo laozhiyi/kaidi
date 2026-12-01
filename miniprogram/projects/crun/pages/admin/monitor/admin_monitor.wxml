@@ -21,7 +21,7 @@
   </view>
   <view class="ac-card ac-maintenance-action">
     <view class="ac-card-title"><view class="ac-icon"><text class="icon-settings"></text></view><view><view class="ac-section-title">手动执行维护</view><view class="ac-card-desc">用于主动检查和处理当前积压任务</view></view></view>
-    <view class="ac-notice">维护不会自动确认收货。异常订单需在订单详情中核实并处理。</view>
+    <view class="ac-notice">维护会自动确认到期订单，并可能发起在线结算。同时核对已有退款及报酬、补写到期系统评价、清理临时限流记录。异常订单请在订单详情核实处理。</view>
     <view wx:if="{{!isSuperAdmin}}" class="ac-notice amber">当前为只读模式，执行维护需要超级管理员权限。</view>
     <button wx:if="{{isSuperAdmin}}" class="ac-primary" bindtap="bindMaintain" disabled="{{busy || loading}}" loading="{{busy}}">{{busy?'正在执行维护':'执行一次维护'}}</button>
   </view>
@@ -29,5 +29,10 @@
     <view class="ac-section-head"><text class="ac-section-title">本次执行结果</text><text class="ac-badge green">已完成</text></view>
     <view class="ac-result-grid"><view><view class="ac-result-value">{{result.expired || 0}}</view><view class="ac-result-label">关闭过期订单</view></view><view><view class="ac-result-value">{{result.overdue || 0}}</view><view class="ac-result-label">超时提醒</view></view><view><view class="ac-result-value">{{result.notifications || 0}}</view><view class="ac-result-label">处理通知</view></view><view><view class="ac-result-value">{{result.invites || 0}}</view><view class="ac-result-label">过期邀请码</view></view></view>
     <view class="ac-footnote">{{ranAt}} 执行</view>
+    <view class="ac-row"><text>自动确认收货</text><text>{{result.autoConfirm || 0}} 单</text></view>
+    <view wx:if="{{result.settlement}}" class="ac-notice">自动收货订单中，已到账 {{result.settlement.paid}} 单，已分账 {{result.settlement.settled}} 单，待渠道处理 {{result.settlement.pending}} 单，失败 {{result.settlement.failed}} 单，无需平台结算 {{result.settlement.offline}} 单。</view>
+    <view wx:if="{{result.payments}}" class="ac-row"><text>支付及退款核对</text><text>{{result.payments.processed}} 笔已检查 · {{result.payments.failed}} 笔检查失败</text></view>
+    <view wx:if="{{result.failed}}" class="ac-notice amber">维护有 {{result.failed}} 项处理失败，请核对后再试。</view>
   </view>
 </view>
+<app-dialog id="app-dialog" />

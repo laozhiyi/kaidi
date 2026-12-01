@@ -17,7 +17,9 @@ class BaseProjectController extends BaseController {
   // 在线客服是「遇到问题的人」的兜底通道：只要求微信登录，不要求补全学生资料或通过审核，
   // 因此绕过 mail_service._user，由 customer_service_service 自行做停用校验。
   const accountRoutes = ['passport/wechat_profile', 'passport/verify_profile_phone', 'passport/logout', 'passport/cancel', 'passport/staff_invite_redeem',
-   'customer_service/chat', 'customer_service/send', 'customer_service/badge'];
+   'customer_service/chat', 'customer_service/send', 'customer_service/badge',
+   // 积分账户由 point_service 校验，是否能接单与兑换无关。
+   'point/my', 'point/items', 'point/redeem', 'point/vouchers', 'point/use'];
   if(this._route !== 'tenant/catalog' && !publicRoutes.includes(this._route) && !accountRoutes.includes(this._route)) await new (require('../service/mail_service.js'))()._user(this._userId);
 	}
 }

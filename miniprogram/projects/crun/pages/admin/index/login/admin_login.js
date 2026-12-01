@@ -1,3 +1,4 @@
+const Dialog = require('../../../../../../helper/dialog_helper.js');
 const AdminBiz = require('../../../../../../comm/biz/admin_biz.js');
 const Passport = require('../../../../../../comm/biz/passport_biz.js');
 const cloudHelper = require('../../../../../../helper/cloud_helper.js');
@@ -142,7 +143,7 @@ Page({
 	},
 
 	bindViewAgreement: function () {
-		wx.showModal({
+		Dialog.showModal({
 			title: '员工使用须知',
 			content: '1. 客服账号用于接待在线咨询、处理投诉与订单履约；\n2. 账号绑定当前微信，仅本人使用，不得转借他人；\n3. 后台可见的用户资料与订单信息不得对外传播；\n4. 违规使用将被立即停用账号。',
 			showCancel: false,

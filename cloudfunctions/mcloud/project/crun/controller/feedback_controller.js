@@ -19,6 +19,7 @@ class FeedbackController extends BaseProjectController {
 			content: 'must|string|min:1|max:1000|name=反馈内容',
 			contact: 'string|min:1|max:40|name=联系方式',
 			img: 'array|name=图片',
+			deliveryIssue: 'string|max:20',
 			orderId: 'string|max:100', requestId: 'must|string|min:16|max:100'
 		};
 

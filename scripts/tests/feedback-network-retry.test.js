@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
+const { runWithDialogs } = require('../test-support/dialog-mock.cjs');
 const crypto = require('node:crypto');
 
 function client() {
@@ -22,8 +22,8 @@ function client() {
   };
   const cloudModule = { exports: {} };
   const tenantModule = { exports: {} };
-  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../miniprogram/projects/crun/biz/tenant_biz.js'), 'utf8'), {module:tenantModule,wx});
-  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../miniprogram/helper/cloud_helper.js'), 'utf8'), {
+  runWithDialogs(fs.readFileSync(path.resolve(__dirname, '../../miniprogram/projects/crun/biz/tenant_biz.js'), 'utf8'), {module:tenantModule,wx});
+  runWithDialogs(fs.readFileSync(path.resolve(__dirname, '../../miniprogram/helper/cloud_helper.js'), 'utf8'), {
     module: cloudModule, wx, setTimeout, clearTimeout, console: { log() {} }, require(name) {
       if (name.endsWith('/tenant_biz.js')) return tenantModule.exports;
       if (name === './helper.js') return { isDefined: value => value !== undefined && value !== null };
@@ -33,7 +33,7 @@ function client() {
     }
   });
   const module = { exports: {} };
-  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../miniprogram/projects/crun/biz/operations_biz.js'), 'utf8'), {
+  runWithDialogs(fs.readFileSync(path.resolve(__dirname, '../../miniprogram/projects/crun/biz/operations_biz.js'), 'utf8'), {
     module, wx, setTimeout(fn, delay) { waits.push(delay); fn(); }, require(name) {
       if (name.endsWith('/cloud_helper.js')) return cloudModule.exports;
       if (name.endsWith('/passport_biz.js')) return { getUserId: () => 'poster' };

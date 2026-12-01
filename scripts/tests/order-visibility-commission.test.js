@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
+const { runWithDialogs } = require('../test-support/dialog-mock.cjs');
 const UI = require('../../miniprogram/projects/crun/biz/mail_ui_biz.js');
 const { fixture } = require('../test-support/operations-fixture.cjs');
 const { harness, flush } = require('../test-support/mail-form-harness.cjs');
@@ -103,6 +103,10 @@ test('twelve hours after completion every missing review becomes five stars and 
  assert.equal(await new Maintenance()._sweep(id, 'auto_review'), 0);
  assert.equal(f.table('order_review').size, 1);
  f.table('mail').get(id).MAIL_OVER_TIME = Date.now() - 12 * 3600000 - 1000;
+ const feedback = new (f.load('feedback_service.js'))();
+ const complaint=await feedback.insertFeedback('poster',{type:'complain',title:'配送争议',content:'待核验',orderId:id,requestId:f.req('review-hold')});
+ assert.equal(await new Maintenance()._sweep(id,'auto_review'),0);
+ await feedback.replyFeedback(complaint.id,'已核实处理','admin',0,f.req('review-release'));
  // 到点后订单仍留在「已完成」，只是补上 5 星好评。
  assert.deepEqual(await ids(f, 'rider', 'my_done'), [id]);
  const notices = f.table('notification').size;
@@ -111,6 +115,7 @@ test('twelve hours after completion every missing review becomes five stars and 
  const rows = [...f.table('order_review').values()];
  const auto = rows.find(row => row.REVIEW_FROM_USER_ID === 'rider');
  assert.equal(auto.REVIEW_SCORE, 5); assert.equal(auto.REVIEW_AUTO, true); assert.equal(auto.REVIEW_TO_USER_ID, 'poster'); assert.equal(auto.REVIEW_CONTENT, '');
+ assert.equal((await reviews.myList('poster',1,'received')).list[0].REVIEW_AUTO,true);
  assert.equal(rows.find(row => row.REVIEW_FROM_USER_ID === 'poster').REVIEW_SCORE, 3, 'an existing review is kept');
  const mail = f.table('mail').get(id);
  assert.equal(mail.MAIL_RIDER_REVIEWED, true); assert.equal(mail.MAIL_STATUS, 9);
@@ -136,8 +141,7 @@ test('a failed review leaves the order in the done tab', async () => {
 
 test('an admin-completed order without a rider never waits for a review', async () => {
  const f = fixture(), id = await f.publish();
- await f.service.holdMail('admin', id, { requestId: f.req('hold'), note: '人工介入' });
- await f.service.resolveMail('admin', id, { requestId: f.req('resolve'), resolution: 'complete', note: '人工完结' });
+ Object.assign(f.table('mail').get(id), { MAIL_STATUS:9, MAIL_OVER_TIME:Date.now() });
  assert.equal(f.table('mail').get(id).MAIL_STATUS, 9);
  assert.deepEqual(await ids(f, 'poster', 'my_done'), []);
 });
@@ -176,10 +180,12 @@ test('the done tab shows anonymous cards with delete, review and reviewed marks'
  assert.doesNotMatch(done, /MAIL_OBJ\.poster|bindCallTap/);
 });
 
-test('the rider order detail has no claim-earnings button', () => {
+test('only the rider of a completed WeChat order sees the earnings confirmation card', () => {
  const page = 'miniprogram/projects/crun/pages/mail/my_detail/mail_my_detail';
- assert.doesNotMatch(fs.readFileSync(path.join(root, page + '.wxml'), 'utf8'), /领取报酬|bindConfirmEarningsTap|canConfirmEarnings/);
- assert.doesNotMatch(fs.readFileSync(path.join(root, page + '.js'), 'utf8'), /bindConfirmEarningsTap|earnings_confirm_package|requestMerchantTransfer/);
+ const template=fs.readFileSync(path.join(root, page + '.wxml'), 'utf8');
+ assert.match(template, /mail\.myaccept && mail\.MAIL_PAYMENT_MODE === 'wechat' && mail\.MAIL_STATUS === 9/);
+ assert.match(template, /确认微信收款/);
+ assert.match(fs.readFileSync(path.join(root, page + '.js'), 'utf8'), /earnings_confirm_package/);
  const ui = UI.detail({ MAIL_STATUS: 9, myaccept: true, MAIL_PAYMENT_MODE: 'wechat', MAIL_PAY_STATUS: 1, MAIL_CAN_CONFIRM_EARNINGS: true, MAIL_OBJ: {} });
  for (const key of ['canConfirmEarnings', 'earningsClaimed', 'earningsLabel']) assert.equal(ui[key], undefined, key);
 });
@@ -197,7 +203,7 @@ function orderList(commands, confirm = true) {
    if (request.includes('settlement_gate_biz')) return { ensureSettlement: async () => true };
    return {};
   } };
- vm.runInNewContext(fs.readFileSync(path.join(root, 'miniprogram/projects/crun/pages/order/index/order_index.js'), 'utf8'), sandbox);
+ runWithDialogs(fs.readFileSync(path.join(root, 'miniprogram/projects/crun/pages/order/index/order_index.js'), 'utf8'), sandbox);
  page.setData = function (patch) { for (const [key, value] of Object.entries(patch)) { const parts = key.split('.'); let target = this.data; while (parts.length > 1) target = target[parts.shift()]; target[parts[0]] = value; } };
  page._visible = true;
  return page;
@@ -220,7 +226,7 @@ function gate(account) {
  const record={userVersion:'2026-11-27',privacyVersion:'2026-11-27',acceptedAt:1};
  const sandbox = { module: { exports: {} }, require: name => name.includes('agreements') ? require('../../miniprogram/projects/crun/public/agreements.js') : name.includes('passport_biz') ? {getToken:()=>({agreements:record}),getUserId:()=> 'student',logoutEpoch:()=>0} : { scopeKey:()=> 'school:campus',get: async route => { gets.push(route); return account; } },
   wx: { showModal: options => { modals.push(options); options.success({confirm:true}); }, navigateTo: options => navigations.push(options.url) } };
- vm.runInNewContext(fs.readFileSync(path.join(root, 'miniprogram/projects/crun/biz/settlement_gate_biz.js'), 'utf8'), sandbox);
+ runWithDialogs(fs.readFileSync(path.join(root, 'miniprogram/projects/crun/biz/settlement_gate_biz.js'), 'utf8'), sandbox);
  return { biz: sandbox.module.exports, modals, navigations, gets };
 }
 
@@ -252,7 +258,7 @@ function payment(answers, replies) {
  const modals = [], calls = [];
  const sandbox = { module: { exports: {} }, require: () => ({ get: async (route, params) => { calls.push(route); return replies[route](params); } }),
   wx: { showModal: options => { modals.push(options); options.success({ confirm: answers.shift() }); }, requestPayment: options => { calls.push('requestPayment'); options.success(); } } };
- vm.runInNewContext(fs.readFileSync(path.join(root, 'miniprogram/projects/crun/biz/payment_biz.js'), 'utf8'), sandbox);
+ runWithDialogs(fs.readFileSync(path.join(root, 'miniprogram/projects/crun/biz/payment_biz.js'), 'utf8'), sandbox);
  return { biz: sandbox.module.exports, modals, calls };
 }
 

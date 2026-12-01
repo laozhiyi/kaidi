@@ -6,6 +6,23 @@ const Address = require('../../miniprogram/projects/crun/biz/address_biz.js');
 const UI = require('../../miniprogram/projects/crun/biz/mail_ui_biz.js');
 const Deadline = require('../../miniprogram/projects/crun/biz/deadline_biz.js');
 
+test('管理员介入的异常仍对订单参与人可见，由管理员处理后恢复履约', async () => {
+ const f = fixture(), id = await f.publish();
+ await f.service.acceptMail('rider', id, { requestId: f.req('admin-hold-accept') });
+ await f.service.holdMail('admin', id, { requestId: f.req('admin-hold'), note: '后台核对取件信息' });
+ for (const userId of ['poster', 'rider']) {
+  const detail = await f.service.viewMail(userId, id);
+  assert.equal(detail.MAIL_STATUS, 3);
+  assert.equal(detail.MAIL_EXCEPTION.reason, '管理员介入');
+  assert.equal(detail.MAIL_EXCEPTION.note, '后台核对取件信息');
+  assert.equal(UI.detail(detail).canResolveException, false);
+ }
+ await f.service.resolveMail('admin', id, { requestId: f.req('admin-resume'), resolution: 'resume', note: '取件信息已核对' });
+ const resumed = await f.service.viewMail('poster', id);
+ assert.equal(resumed.MAIL_STATUS, 1);
+ assert.equal(resumed.MAIL_EXCEPTION.resolution, 'resume');
+});
+
 for (const picked of [false,true]) test('accepted order updates requirements and delivery deadline without changing funds: picked=' + picked,async()=>{
  const f=fixture(),id=(await f.service.insertMail('poster',{forms:parcelForms(),requestId:f.req('pub-requirements')}))._id;
  await f.service.acceptMail('rider',id,{requestId:f.req('accept-requirements')});
@@ -22,7 +39,7 @@ for (const picked of [false,true]) test('accepted order updates requirements and
   assert.equal(result.mode,'pending_rider');
   assert.equal(f.table('mail').get(id).MAIL_EXPECT_TIME,before.MAIL_EXPECT_TIME);
   await assert.rejects(f.service.pickupMail('rider',id,{requestId:f.req('time-pick-block'),images:['cloud://p']}),/待确认/);
-  await f.service.respondModify('rider',id,{decision:'agree',requestId:f.req('time-agree')});
+  await f.service.respondModify('rider',id,{application:f.table('mail').get(id).MAIL_MODIFY_REQUEST.id,decision:'agree',requestId:f.req('time-agree')});
  }
  const after=f.table('mail').get(id);
  assert.equal(after.MAIL_STATUS,picked?4:1);assert.equal(after.MAIL_ACCEPT_USER_ID,'rider');
@@ -49,7 +66,7 @@ test('a cross-station request keeps its new delivery deadline pending until the 
  const oldDue=f.table('mail').get(id).MAIL_DUE_TIME,end=Date.now()+3*3600000;
  await f.service.modifyMail('poster',id,{requestId:f.req('propose-time'),address1:'知园 · 京东',packages:[{pickupPoint:'知园 · 京东',code:'11-2-304',images:[]}],formEnd:Deadline.format(end-3600000)+' ~ '+Deadline.format(end)});
  assert.equal(f.table('mail').get(id).MAIL_DUE_TIME,oldDue);
- await f.service.respondModify('rider',id,{requestId:f.req('agree-time'),decision:'agree'});
+ await f.service.respondModify('rider',id,{application:f.table('mail').get(id).MAIL_MODIFY_REQUEST.id,requestId:f.req('agree-time'),decision:'agree'});
  assert.equal(f.table('mail').get(id).MAIL_DUE_TIME,Deadline.parse(Deadline.format(end)));
 });
 
@@ -195,7 +212,7 @@ test('cross-station pickup modification pauses pickup until rider responds; agre
 
   await assert.rejects(f.service.pickupMail('rider', id1, { requestId: f.req('pick-blocked'), images: ['cloud://p'] }), /订单修改申请/);
 
-  const agreed = await f.service.respondModify('rider', id1, { requestId: f.req('agree-1'), decision: 'agree' });
+  const agreed = await f.service.respondModify('rider', id1, {application:f.table('mail').get(id1).MAIL_MODIFY_REQUEST.id, requestId: f.req('agree-1'), decision: 'agree' });
   assert.equal(agreed.mode, 'agreed');
   assert.equal(f.table('mail').get(id1).MAIL_STATUS, 1);
   assert.equal(f.table('mail').get(id1).MAIL_OBJ.address1, '知园 · 极兔');
@@ -208,7 +225,7 @@ test('cross-station pickup modification pauses pickup until rider responds; agre
     requestId: f.req('mod-cross-2'),
     packages: [{ pickupPoint: '知园 · 邮政', code: '66-6-666', note: '', images: [] }]
   });
-  const rejected = await f.service.respondModify('rider', id2, { requestId: f.req('reject-2'), decision: 'reject' });
+  const rejected = await f.service.respondModify('rider', id2, {application:f.table('mail').get(id2).MAIL_MODIFY_REQUEST.id, requestId: f.req('reject-2'), decision: 'reject' });
   assert.equal(rejected.mode, 'released');
   const order2 = f.table('mail').get(id2);
   assert.equal(order2.MAIL_STATUS, 0);
@@ -307,12 +324,12 @@ for (const extend of [false,true]) test('拒绝时间变更时，已过截止则
  await f.service.modifyMail('poster',id,input);
  const pending=f.table('mail').get(id);assert.equal(pending.MAIL_STATUS,1);assert.equal(pending.MAIL_MODIFY_REQUEST.timeChanged,true);
  assert.equal(UI.modifyRequest({...pending,myaccept:true}).newExpect.includes('~'),true);
- const result=await f.service.respondModify('rider',id,{requestId:f.req('reject-time'),decision:'reject'});
+ const result=await f.service.respondModify('rider',id,{application:f.table('mail').get(id).MAIL_MODIFY_REQUEST.id,requestId:f.req('reject-time'),decision:'reject'});
  const after=f.table('mail').get(id);
  assert.equal(result.mode,extend?'released':'cancelled');assert.equal(after.MAIL_STATUS,extend?0:99);assert.equal(after.MAIL_ACCEPT_USER_ID,'');
  if(extend){assert.equal(after.MAIL_END_TIME,Deadline.parse(input.releaseEndAt));assert.notEqual(after.MAIL_REFUND_STATUS,'pending');}
  else {assert.equal(after.MAIL_REFUND_STATUS,'pending');assert.equal(UI.modifyRequest({...after,mypost:true}).title,'骑手未同意修改，订单已过期取消');}
- await f.service.respondModify('rider',id,{requestId:f.req('reject-time'),decision:'reject'});
+ await f.service.respondModify('rider',id,{application:f.table('mail').get(id).MAIL_MODIFY_REQUEST.id,requestId:f.req('reject-time'),decision:'reject'});
 });
 
 test('未变化的送达时间不触发确认，合并时间与跨驿站改址只有一笔申请',async()=>{
@@ -321,8 +338,8 @@ test('未变化的送达时间不触发确认，合并时间与跨驿站改址�
  const result=await f.service.modifyMail('poster',id,{requestId:f.req('combine-propose'),formEnd,address1:'知园 · 京东'});
  assert.equal(result.mode,'pending_rider');const pending=f.table('mail').get(id).MAIL_MODIFY_REQUEST;
  assert.equal(pending.timeChanged,true);assert.equal(pending.acrossStation,true);
- await assert.rejects(f.service.respondModify('other',id,{requestId:f.req('combine-forged'),decision:'agree'}),/无权限|仅接单骑手/);
- await f.service.respondModify('rider',id,{requestId:f.req('combine-agree'),decision:'agree'});
+ await assert.rejects(f.service.respondModify('other',id,{application:f.table('mail').get(id).MAIL_MODIFY_REQUEST.id,requestId:f.req('combine-forged'),decision:'agree'}),/无权限|仅接单骑手/);
+ await f.service.respondModify('rider',id,{application:f.table('mail').get(id).MAIL_MODIFY_REQUEST.id,requestId:f.req('combine-agree'),decision:'agree'});
  const current=f.table('mail').get(id),due=current.MAIL_DUE_TIME;
  const same=await f.service.modifyMail('poster',id,{requestId:f.req('same-time'),formEnd,desc:'新配送备注'});
  assert.equal(same.mode,'applied');assert.equal(f.table('mail').get(id).MAIL_DUE_TIME,due);
@@ -333,8 +350,30 @@ test('待确认的新送达时间已经过期时禁止同意，拒绝后也不�
  const start=Date.now()+3600000,end=start+3600000;
  await f.service.modifyMail('poster',id,{requestId:f.req('stale-time'),formEnd:Deadline.format(start)+' ~ '+Deadline.format(end)});
  const row=f.table('mail').get(id);row.MAIL_MODIFY_REQUEST.newExpectTime=Date.now()-60000;row.MAIL_MODIFY_REQUEST.timePatch.MAIL_EXPECT_TIME=Date.now()-60000;
- await assert.rejects(f.service.respondModify('rider',id,{requestId:f.req('stale-agree'),decision:'agree'}),/送达时间已过/);
+ await assert.rejects(f.service.respondModify('rider',id,{application:f.table('mail').get(id).MAIL_MODIFY_REQUEST.id,requestId:f.req('stale-agree'),decision:'agree'}),/送达时间已过/);
  assert.equal(f.table('mail').get(id).MAIL_MODIFY_REQUEST.status,'pending');
- const result=await f.service.respondModify('rider',id,{requestId:f.req('stale-reject'),decision:'reject'});
+ const result=await f.service.respondModify('rider',id,{application:f.table('mail').get(id).MAIL_MODIFY_REQUEST.id,requestId:f.req('stale-reject'),decision:'reject'});
  assert.equal(result.mode,'cancelled');assert.equal(f.table('mail').get(id).MAIL_STATUS,99);
+});
+
+test('改单答复核对准确且停止后不能补写，已生效的调价在同意时保留', async () => {
+ const f=fixture(), id=await f.publish();
+ await f.service.acceptMail('rider',id,{requestId:f.req('accept-modify')});
+ const start=Date.now()+3600000, end=start+3600000;
+ await f.service.modifyMail('poster',id,{requestId:f.req('new-delivery'),formEnd:Deadline.format(start)+' ~ '+Deadline.format(end)});
+ const confirm=f.table('mail').get(id).MAIL_MODIFY_REQUEST.id;
+ const oldRequest=f.req('stopped-response');
+ const recovery=new (f.load('request_recovery_service.js'))(), route='mail/modify_respond';
+ assert.equal((await recovery.recover('rider',{route,id,requestId:oldRequest})).state,'cancelled');
+ await assert.rejects(f.service.respondModify('rider',id,{requestId:oldRequest,application:confirm,decision:'agree'}),/未保存的提交已停止/);
+ await assert.rejects(f.service.respondModify('rider',id,{requestId:f.req('old-application'),application:'older',decision:'agree'}),/申请已变化/);
+ await f.service.proposePrice('rider',id,{requestId:f.req('new-price'),price:'4.50',reason:'实际大件'});
+ await f.service.respondPrice('poster',id,{requestId:f.req('approve-price'),quote:'1',decision:'agree'});
+ const requestId=f.req('live-response');
+ await f.service.respondModify('rider',id,{requestId,application:confirm,decision:'agree'});
+ assert.equal(f.table('mail').get(id).MAIL_OBJ.price,4.5);
+ assert.equal(f.table('mail').get(id).MAIL_TOTAL_FEE,450);
+ const confirmed=await recovery.recover('rider',{route,id,requestId});
+ assert.equal(confirmed.state,'committed');
+ assert.equal(confirmed.result.decision,'agree');
 });

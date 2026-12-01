@@ -1,3 +1,4 @@
+const Dialog = require('../../../../helper/dialog_helper.js');
 const Guide = require('../../biz/form_guide_biz.js');
 const Ops = require('../../biz/operations_biz.js');
 const cloudHelper = require('../../../../helper/cloud_helper.js');
@@ -13,8 +14,8 @@ const Tenant = require('../../biz/tenant_biz.js');
 const academicDirectory = require('../../public/academic_directory.js');
 const collegeNames = Object.keys(academicDirectory);
 const fixedCampus = projectSetting.PUBLIC_PROFILE_CAMPUS;
-const PERSONAL_MARKS = new Set(['sex', 'college', 'sub', 'studentId', 'studentCard', 'disclaimer']);
-const STUDENT_ID_RE = /^[A-Za-z0-9]{6,20}$/;
+const PERSONAL_MARKS = new Set(['sex', 'college', 'sub', 'studentId', 'disclaimer']);
+const STUDENT_ID_RE = /^\d{12}$/;
 let campusCache = null;
 let campusRequest = null;
 let campusCacheVersion = 0;
@@ -141,21 +142,20 @@ function applyUser(page, user) {
   const p = ProfileBiz.readProfile(user);
   const campuses = page.data.campuses || [];
   const campus = fixedCampus || p.campus;
-  const forms = Array.isArray(user.USER_FORMS) ? user.USER_FORMS : [];
+  const forms = Array.isArray(user.USER_FORMS) ? user.USER_FORMS.filter(item => item?.mark !== 'studentCard') : [];
   const college = normalizeCollege(String(ProfileBiz.formValue(forms, 'college') || ''));
   const savedMajor = String(ProfileBiz.formValue(forms, 'sub') || '').trim();
   const cleanMajor = savedMajor.split(/[（(]/, 1)[0].trim();
   const major = majorsForCollege(college).includes(cleanMajor) ? cleanMajor : savedMajor;
   page.setData(Object.assign({ phoneVerified: user.USER_MOBILE_VERIFIED === true, accountStatus: typeof user.USER_STATUS === 'number' ? user.USER_STATUS : -1, disabledReapply: user.USER_STATUS === 9, formName: user.USER_NAME || '', formMobile: user.USER_MOBILE || '', formPic: user.USER_PIC || '', formForms: forms, fields: projectSetting.USER_FIELDS, genderOptions: ['男', '女'], profileSex: String(ProfileBiz.formValue(forms, 'sex') || ''), profileCollege: college, profileSub: major,
     originalProfileCollege: college, originalProfileMajor: major, profileMajorManual: false,
-    profileStudentId: String(ProfileBiz.formValue(forms, 'studentId') || ''), studentProofLocked: user.studentProofLocked === true,
-    profileStudentCard: [].concat(ProfileBiz.formValue(forms, 'studentCard') || []).filter(value => typeof value === 'string' && value).slice(0, 1),
+    profileStudentId: String(ProfileBiz.formValue(forms, 'studentId') || ''),
     profileDisclaimer: Agreements.currentUser(user.USER_AGREEMENTS), profileAgreementCurrent: Agreements.currentUser(user.USER_AGREEMENTS) }, p, {
     campuses, campus, campusIndex: campuses.indexOf(campus), campusPickerVisible: false, campusDraft: '', contactEditorVisible: false, addressEditorVisible: false, placePickerVisible: false, placeDraft: '', editingContactIndex: -1, editingAddressIndex: -1, contactDraft: { name: '', phone: '' }, addressDraft: { label: '', detail: '', note: '' }
   }));
 }
 function profileBusy(page) {
-  return page._unloaded || page.data.saving || page.data.phoneAuthorizing || page.data.identityLoggingIn || page.data.collectionSaving || page.data.loggingOut || page.data.cancellingAccount;
+  return page._unloaded || page._profileConfirming || page.data.saving || page.data.phoneAuthorizing || page.data.identityLoggingIn || page.data.collectionSaving || page.data.loggingOut || page.data.cancellingAccount;
 }
 function bindProfileNameInput(e) {
   Guide.clear(this, 'nickname');
@@ -353,27 +353,6 @@ function bindViewDisclaimer() {
   wx.navigateTo({ url: '/projects/crun/pages/about/agreement/about_agreement?key=user' });
 }
 function bindViewPrivacy() { wx.navigateTo({url:'/projects/crun/pages/about/agreement/about_agreement?key=privacy'}); }
-function bindChooseStudentCard() {
-  if (profileBusy(this) || this.data.studentProofLocked) return;
-  const success = result => {
-    const file = result.tempFiles && result.tempFiles[0];
-    const path = file && file.tempFilePath || result.tempFilePaths && result.tempFilePaths[0];
-    if (profileBusy(this) || this.data.studentProofLocked || !path) return;
-    this._profileDirty = true; this.setData({ profileStudentCard: [path] }); Guide.clear(this, 'studentCard');
-  };
-  const fail = error => { if (!this._unloaded && !/cancel/i.test(error && error.errMsg || '')) pageHelper.showNoneToast('图片选择失败，请重试'); };
-  if (typeof wx.chooseMedia === 'function' && supportsNative('chooseMedia')) wx.chooseMedia({ count: 1, mediaType: ['image'], sourceType: ['album', 'camera'], success, fail });
-  else if (typeof wx.chooseImage === 'function') wx.chooseImage({ count: 1, sizeType: ['compressed'], sourceType: ['album', 'camera'], success, fail });
-  else pageHelper.showNoneToast('当前微信无法选择图片，请更新微信后重试');
-}
-function bindPreviewStudentCard() {
-  const url = (this.data.profileStudentCard || [])[0];
-  if (url) wx.previewImage({ current: url, urls: [url] });
-}
-function bindDeleteStudentCard() {
-  if (profileBusy(this) || this.data.studentProofLocked) return;
-  this._profileDirty = true; this.setData({ profileStudentCard: [] });
-}
 function getCachedProfileUser() { checkScope(); const userId = PassportBiz.getUserId(); return userId ? readDiskCache(PROFILE_CACHE_KEY, userId) : null; }
 function getProfileUser(options, force = false) {
   if (PassportBiz.isLoggedOut()) return Promise.resolve(null);
@@ -429,7 +408,7 @@ function collectionForms(page, contacts, addresses) {
 }
 // 协议版本更新后，云端要求资料修改随附当前版本的同意记录；联系人和地址页没有协议勾选框，保存前单独征得同意。
 function askCurrentAgreements() {
-  return new Promise(resolve => wx.showModal({
+  return new Promise(resolve => Dialog.showModal({
     title: '协议已更新',
     content: '用户服务协议及隐私政策已更新。保存常用联系人和地址前，请阅读并同意当前版本；点击“查看协议”可阅读全文。',
     confirmText: '同意并保存', cancelText: '查看协议',
@@ -439,6 +418,11 @@ function askCurrentAgreements() {
 }
 async function saveCollections(page, patch, closeEditor = {}) {
   if (profileBusy(page) || page._agreementPrompting || !PassportBiz.getUserId()) return false;
+  const studentId = ProfileBiz.formValue(page.data.formForms, 'studentId');
+  if (typeof studentId !== 'string' || !STUDENT_ID_RE.test(studentId)) {
+    pageHelper.showNoneToast('请先在个人资料填写12位数字学号');
+    return false;
+  }
   const userId = PassportBiz.getUserId(), requestScope = scopeKey(), epoch = sessionEpoch();
   const isCurrent = () => !page._unloaded && !PassportBiz.isLoggedOut() && PassportBiz.getUserId() === userId && scopeKey() === requestScope
     && epoch === sessionEpoch();
@@ -590,13 +574,16 @@ async function bindSaveWechatProfile(e, options = {}) {
   const userId = PassportBiz.getUserId(), requestScope = scopeKey(), epoch = sessionEpoch();
   const isCurrent = () => !this._unloaded && !PassportBiz.isLoggedOut() && !!userId && PassportBiz.getUserId() === userId && scopeKey() === requestScope
     && epoch === sessionEpoch();
-  this.setData({ saving: true, saveError: '' });
+  this.setData({ saveError: '' });
   try {
     if (!userId) throw new Error('请先点击微信登录');
     const name = String(this.data.formName || '').trim();
     if (!name || name.length > 30) throw new Error('请选择或填写昵称（最多30字）');
     if (!this.data.formPic) throw new Error('请点击选择头像');
-    const pic = await withTimeout(cloudHelper.transTempPicOne(this.data.formPic, 'user/', '', false));
+    const avatar = this.data.formPic;
+    if (!await confirmProfile(this, avatar, [['昵称', name]]) || !isCurrent()) return;
+    this.setData({ saving: true });
+    const pic = await withTimeout(cloudHelper.transTempPicOne(avatar, 'user/', '', false));
     if (!isCurrent()) return;
     if (typeof pic !== 'string' || !/^(?:cloud|https):\/\//.test(pic)) throw new Error('头像上传未完成，请重新选择');
     // Keep the uploaded file for retries if the subsequent save fails.
@@ -641,14 +628,26 @@ function bindCopyMyInviteCode() {
     fail: () => wx.showToast({ title: '复制失败，请重试', icon: 'none' }) });
 }
 function showInviteFailure(reason) {
-  return new Promise(resolve => wx.showModal({ title: '资料已保存', content: '邀请码未绑定：' + reason, showCancel: false, success: resolve, fail: resolve }));
+  return new Promise(resolve => Dialog.showModal({ title: '资料已保存', content: '邀请码未绑定：' + reason, showCancel: false, success: resolve, fail: resolve }));
+}
+async function confirmProfile(page, image, fields) {
+  page._profileConfirming = true;
+  try {
+    if (typeof wx.hideKeyboard === 'function') wx.hideKeyboard({});
+    const rows = fields.filter(([, value]) => value).map(([label, value]) => ({ label, value }));
+    const result = await Dialog.showModal({
+      title: '核对个人资料', profileSummary: true,
+      image, rows, cancelText: '返回修改', confirmText: '确认保存'
+    }, page);
+    return result.confirm === true;
+  } finally { page._profileConfirming = false; }
 }
 async function bindSubmitTap(e) {
   if (profileBusy(this) || this.data.educationPicker) return;
   readSubmittedNickname(this, e);
   const userId = PassportBiz.getUserId(), requestScope = scopeKey(), epoch = sessionEpoch();
   const isCurrent = () => !this._unloaded && !PassportBiz.isLoggedOut() && PassportBiz.getUserId() === userId && requestScope === scopeKey() && epoch === sessionEpoch();
-  this.setData({ saving: true, saveError: '' });
+  this.setData({ saveError: '' });
   try {
     if (!PassportBiz.getUserId()) throw new Error('请先点击微信登录');
     if (this.data.profileDisclaimer !== true) throw Guide.invalid('agreement', '请阅读并同意用户服务协议，并阅读隐私政策后再保存');
@@ -667,13 +666,8 @@ async function bindSubmitTap(e) {
     if (!this.data.profileMajorManual && !majorsForCollege(college).includes(major) && !keepsMajor) {
       throw Guide.invalid('major', '请选择该学院的专业，或手动填写');
     }
-    const studentId = String(this.data.profileStudentId || '').trim();
-    // Required on first registration; legacy accounts may leave it empty when editing.
-    // 停用账号重新提交资料时同样要求学号与学生证，供管理员复核。
-    if (!this.data.isEdit || this.data.disabledReapply || studentId) {
-      if (!STUDENT_ID_RE.test(studentId)) throw Guide.invalid('studentId', studentId ? '学号为6-20位字母或数字' : '请填写学号');
-    }
-    // 学生证选填，不阻断资料保存。
+    const studentId = this.data.profileStudentId;
+    if (typeof studentId !== 'string' || !STUDENT_ID_RE.test(studentId)) throw Guide.invalid('studentId', '学号须为12位数字');
     // 已绑定过邀请人的账号不能再改；其余情况（注册 / 资料编辑）填了就提交。
     const inviteCode = this.data.inviteBound ? '' : InviteBiz.normalize(this.data.inviteCode);
     if (inviteCode && !INVITE_CODE_RE.test(inviteCode)) throw Guide.invalid('invite', '邀请码为6位大写字母或数字');
@@ -683,8 +677,6 @@ async function bindSubmitTap(e) {
       { mark: 'sub', title: '专业', type: 'text', val: major }
     ];
     personal.push({ mark: 'studentId', title: '学号', type: 'text', val: studentId });
-    const existingStudentCard = (this.data.formForms || []).find(item => item && item.mark === 'studentCard');
-    if (existingStudentCard) personal.push(existingStudentCard);
     if (this.data.profileDisclaimer === true) personal.push({ mark: 'disclaimer', title: '免责声明', type: 'bool', val: true });
     const contacts = ProfileBiz.normalizeContacts(this.data.contacts), addresses = ProfileBiz.normalizeAddresses(this.data.addresses);
     const forms = collectionForms(this, contacts, addresses).filter(item => !PERSONAL_MARKS.has(item.mark) && item.mark !== 'campus').concat(personal);
@@ -692,16 +684,23 @@ async function bindSubmitTap(e) {
     const data = validate.check({ ...this.data, formForms: forms }, projectSetting.USER_CHECK_FORM, this);
     if (!data) return;
     Guide.clear(this);
-    const pic = await cloudHelper.transTempPicOne(this.data.formPic, 'user/', '', false);
+    const { formName, formMobile, formPic, isEdit } = this.data;
+    const confirmed = await confirmProfile(this, formPic, [
+      ['昵称', formName.trim()], [this.data.phoneLoginEnabled ? '手机号' : '联系电话', formMobile],
+      ['性别', this.data.profileSex], ['学院', college], ['专业', major], ['学号', studentId],
+      ['所在校区', this.data.campus], ['邀请码', inviteCode]
+    ]);
+    if (!confirmed || !isCurrent()) return;
+    this.setData({ saving: true });
+    const pic = await cloudHelper.transTempPicOne(formPic, 'user/', '', false);
     if (!isCurrent()) return;
     for (const item of forms) if (item.type === 'image' && Array.isArray(item.val)) {
-      item.val = this.data.profilePhoneRequired && item.mark === 'studentCard' && item.val.some(path => !path.startsWith('cloud://'))
-        ? await Ops.upload(item.val) : await cloudHelper.transTempPics(item.val, 'user/');
+      item.val = await cloudHelper.transTempPics(item.val, 'user/');
     }
     if (!isCurrent()) return;
-    const isRegister = !this.data.isEdit;
+    const isRegister = !isEdit;
     const result = await withTimeout(cloudHelper.callCloudSumbit(isRegister ? 'passport/register' : 'passport/edit_base', {
-      name: this.data.formName, mobile: this.data.formMobile, pic, forms,
+      name: formName.trim(), mobile: formMobile, pic, forms,
       agreements: {accepted:true,userVersion:Agreements.VERSION,privacyVersion:Agreements.VERSION},
       // 邀请码随注册一起提交，由服务端在注册事务后立即绑定，避免中途丢失。
       inviteCode: isRegister ? inviteCode : ''
@@ -751,4 +750,4 @@ async function bindSubmitTap(e) {
     pageHelper.showNoneToast(message);
   } finally { if (!this._unloaded) this.setData({ saving: false }); }
 }
-module.exports = { initProfileCapabilities, applyRegistrationPolicy, isProfileReady, loadCampuses, getCachedProfileUser, getProfileUser, invalidateProfileCache, clearLocalCaches, applyUser, finishProfile, bindProfileNameInput, bindProfileMobileInput, bindPicTap, bindAvatarError, bindChooseAvatar, bindWechatPhoneTap, bindWechatPhone, bindCampusChange, bindOpenCampusPicker, bindSelectCampus, bindConfirmCampus, bindCloseCampusPicker, bindProfileSheetTouchMove, bindGenderTap, bindOpenEducationPicker, bindCloseEducationPicker, bindEducationSearch, bindSelectEducation, bindEnterMajorManually, bindProfileFieldInput, bindDisclaimerTap, bindViewDisclaimer, bindViewPrivacy, bindChooseStudentCard, bindPreviewStudentCard, bindDeleteStudentCard, bindContactInput, bindAddressInput, bindOpenPlacePicker, bindSelectPlace, bindConfirmPlace, bindClearPlace, bindClosePlacePicker, bindPlaceSheetStop, bindAddContact, bindEditContact, bindSetDefaultContact, bindDeleteContact, bindCancelContact, bindSaveContact, bindAddAddress, bindEditAddress, bindSetDefaultAddress, bindDeleteAddress, bindCancelAddress, bindSaveAddress, bindSaveWechatProfile, bindSubmitTap, bindInviteCodeInput, bindCopyMyInviteCode, loadInviteInfo };
+module.exports = { initProfileCapabilities, applyRegistrationPolicy, isProfileReady, loadCampuses, getCachedProfileUser, getProfileUser, invalidateProfileCache, clearLocalCaches, applyUser, finishProfile, bindProfileNameInput, bindProfileMobileInput, bindPicTap, bindAvatarError, bindChooseAvatar, bindWechatPhoneTap, bindWechatPhone, bindCampusChange, bindOpenCampusPicker, bindSelectCampus, bindConfirmCampus, bindCloseCampusPicker, bindProfileSheetTouchMove, bindGenderTap, bindOpenEducationPicker, bindCloseEducationPicker, bindEducationSearch, bindSelectEducation, bindEnterMajorManually, bindProfileFieldInput, bindDisclaimerTap, bindViewDisclaimer, bindViewPrivacy, bindContactInput, bindAddressInput, bindOpenPlacePicker, bindSelectPlace, bindConfirmPlace, bindClearPlace, bindClosePlacePicker, bindPlaceSheetStop, bindAddContact, bindEditContact, bindSetDefaultContact, bindDeleteContact, bindCancelContact, bindSaveContact, bindAddAddress, bindEditAddress, bindSetDefaultAddress, bindDeleteAddress, bindCancelAddress, bindSaveAddress, bindSaveWechatProfile, bindSubmitTap, bindInviteCodeInput, bindCopyMyInviteCode, loadInviteInfo };

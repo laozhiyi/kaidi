@@ -14,17 +14,17 @@ test('server recomputes cents and rejects malformed forms, disabled service and 
  f.config.enabled=false;await assert.rejects(f.publish(),/暂停/);assert.equal(f.table('mail').size,0);
 });
 
-test('public DTO exposes pickup and delivery locations without contacts or pickup credentials',async()=>{
+test('public DTO exposes only coarse pickup and delivery locations without contacts or pickup credentials',async()=>{
  const f=fixture(),id=await f.publish();const row=f.table('mail').get(id);row.MAIL_OBJ.imgUrls=['cloud://env/private/poster/secret.jpg'];
  row.MAIL_OBJ.tel2='PRIVATE_SECOND_CONTACT';
  const outsider=await f.service.viewMail('other',id);const json=JSON.stringify(outsider);
- assert.equal(outsider.MAIL_OBJ.address1,'菜鸟一期');assert.equal(outsider.MAIL_OBJ.address2,'宿舍101');
+ assert.ok(!outsider.MAIL_OBJ.address1.includes('菜鸟一期'));assert.equal(outsider.MAIL_OBJ.address2,'校区内（接单后查看）');
  for(const sensitive of ['MAIL_FORMS','123-456','小王','13800000000','PRIVATE_SECOND_CONTACT','secret.jpg','MAIL_USER_ID'])assert.ok(!json.includes(sensitive),sensitive);
  const own=await f.service.viewMail('poster',id);assert.equal(own.mypost,true);assert.ok(own.MAIL_MEDIA.pickup[0].startsWith('https://signed.invalid'));
  await assert.rejects(f.service.getMailDetail('other',id),/无权限/);
 });
 
-test('locations stay public while credentials unlock only for the accepting rider and history stays publisher-only',async()=>{
+test('full addresses and credentials unlock only for the accepting rider and history stays publisher-only',async()=>{
  const f=fixture(),id=await f.publish();
  const row=f.table('mail').get(id);
  row.MAIL_OBJ.packages=[{type:'small',price:1.5,code:'PRIVATE_PACKAGE_CODE',note:'PRIVATE_PACKAGE_NOTE',images:[]}];
@@ -33,7 +33,7 @@ test('locations stay public while credentials unlock only for the accepting ride
  row.MAIL_HISTORY[0].note='PRIVATE_HISTORY';
  const assertPublic=mail=>{
   assert.equal(mail.mypost,false);assert.equal(mail.myaccept,false);
-  assert.equal(mail.MAIL_OBJ.address1,'菜鸟一期');assert.equal(mail.MAIL_OBJ.address2,'宿舍101');
+  assert.ok(!mail.MAIL_OBJ.address1.includes('菜鸟一期'));assert.equal(mail.MAIL_OBJ.address2,'校区内（接单后查看）');
   for(const key of ['poster','tel','tel2','code','packages','imgUrl','imgUrls'])assert.equal(mail.MAIL_OBJ[key],undefined,key);
   assert.equal(mail.acceptUser,undefined);
   for(const value of ['MAIL_FORMS','MAIL_HISTORY','MAIL_MEDIA','123-456','PRIVATE_PACKAGE_CODE','PRIVATE_PACKAGE_NOTE','PRIVATE_HISTORY','secret.jpg','小王','13800000000','PRIVATE_SECOND_CONTACT'])assert.ok(!JSON.stringify(mail).includes(value),value);
@@ -66,7 +66,7 @@ test('anonymous viewers never match unassigned or missing order identities',asyn
   for(const mail of [row,{...row,MAIL_USER_ID:userId,MAIL_ACCEPT_USER_ID:userId}]) {
    const view=rules.project(mail,userId);
    assert.equal(view.mypost,false);assert.equal(view.myaccept,false);
-   assert.equal(view.MAIL_OBJ.address1,'菜鸟一期');assert.equal(view.MAIL_OBJ.address2,'宿舍101');
+   assert.ok(!view.MAIL_OBJ.address1.includes('菜鸟一期'));assert.equal(view.MAIL_OBJ.address2,'校区内（接单后查看）');
    assert.equal(view.MAIL_OBJ.code,undefined);assert.equal(view.MAIL_FORMS,undefined);assert.equal(view.MAIL_HISTORY,undefined);
   }
  }
@@ -179,7 +179,7 @@ test('admin login verifies password before issuing a token and password changes 
 });
 
 test('registration is unique under racing calls and cannot self-authorize or edit a disabled profile',async()=>{
- const f=fixture(),svc=new (f.load('passport_service.js'))();f.config.registrationReview=true;const input={name:'同学',mobile:'13912345678',pic:'cloud://test/avatar.png',agreements:{accepted:true,userVersion:'2026-11-27',privacyVersion:'2026-11-27'},forms:[{mark:'sex',val:'男'},{mark:'college',val:'计算机学院'},{mark:'sub',val:'软件工程'},{mark:'studentId',val:'20240001'},{mark:'studentCard',val:['cloud://test/student-card.png']},{mark:'disclaimer',val:true},{mark:'campus',val:'育才校区'}],status:1};
+ const f=fixture(),svc=new (f.load('passport_service.js'))();f.config.registrationReview=true;const input={name:'同学',mobile:'13912345678',pic:'cloud://test/avatar.png',agreements:{accepted:true,userVersion:'2026-11-27',privacyVersion:'2026-11-27'},forms:[{mark:'sex',val:'男'},{mark:'college',val:'计算机学院'},{mark:'sub',val:'软件工程'},{mark:'studentId',val:'202400000001'},{mark:'disclaimer',val:true},{mark:'campus',val:'育才校区'}],status:1};
  await svc.wechatIdentityLogin('newuser');
  await Promise.all([svc.register('newuser',input),svc.register('newuser',input)]);const users=[...f.table('user').values()].filter(x=>x.USER_MINI_OPENID==='newuser');assert.equal(users.length,1);assert.equal(users[0].USER_STATUS,1);assert.equal(users[0].USER_MOBILE_VERIFIED,false);
  await svc.wechatIdentityLogin('newuser2');

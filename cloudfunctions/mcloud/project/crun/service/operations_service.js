@@ -43,9 +43,14 @@ class OperationsService extends Base {
   const total = count.total;
   return { list: result.data, page, size, total, count: Math.ceil(total / size), hasMore: page * size < total };
  }
- async config(userId) {
+ async config(userId, orderId) {
   const generation = require('./account_service.js').mediaGeneration();
   const config = await new Config().getConfig(), scope = store.scope();
+  if (scope?.campus?.enabled === false) {
+   const order = orderId && await store.get(store.database(),'mail',orderId);
+   if (!order || order.MAIL_ADMIN_DELETED || !userId || ![order.MAIL_USER_ID,order.MAIL_ACCEPT_USER_ID].includes(userId)) this.AppError('该校区已停用，仅原当事人可办理存量订单');
+   config.enabled = false;
+  }
   // 可选校区按学校目录与内测范围计算，营业状态仍按当前校区配置。
   if (scope) {
    const TenantService = require('./tenant_service.js');
@@ -97,7 +102,7 @@ class OperationsService extends Base {
    return user ? { id: user.USER_MINI_OPENID, name: user.USER_NAME || '未填写', phone: user.USER_MOBILE || '' } : null;
   };
   const [detail, poster, rider] = await Promise.all([new Mail().getMailDetail(null, id), contact(mail.MAIL_USER_ID), contact(mail.MAIL_ACCEPT_USER_ID)]);
-  return detail ? { ...detail, poster, rider } : null;
+  return detail ? { ...detail, poster, rider, canCompleteException:rules.canCompleteException(mail) } : null;
  }
  async overview() {
   const db = store.database(), pid = this.getProjectId();

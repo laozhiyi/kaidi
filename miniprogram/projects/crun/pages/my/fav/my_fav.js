@@ -1,3 +1,4 @@
+const Dialog = require('../../../../../helper/dialog_helper.js');
 const Ops = require('../../../biz/operations_biz.js');
 const ProjectBiz = require('../../../biz/project_biz.js');
 const PassportBiz = require('../../../../../comm/biz/passport_biz.js');
@@ -43,7 +44,7 @@ Page({
     if (!item) return;
     this.setData({ deletingId: item._id });
     try {
-      const confirmed = await new Promise(resolve => wx.showModal({
+      const confirmed = await new Promise(resolve => Dialog.showModal({
         title: '移除收藏', content: '确定不再收藏这条内容吗？', confirmText: '移除',
         success: result => resolve(!!result.confirm), fail: () => resolve(false)
       }));

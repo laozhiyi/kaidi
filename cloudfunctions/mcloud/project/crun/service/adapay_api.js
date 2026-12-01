@@ -34,7 +34,7 @@ function decode(raw) {
  const packet = JSON.parse(raw);
  return verify(packet.data, packet.signature);
 }
-function request(method, path, params = {}) {
+function request(method, path, params = {}, { allowFailedOperation = false } = {}) {
  if (!cfg.ready()) return Promise.reject(new Error('ADAPAY_NOT_CONFIGURED'));
  if (!/^\/v1\/[A-Za-z0-9_/-]+$/.test(path) || !['GET','POST'].includes(method)) throw new Error('ADAPAY_PATH_INVALID');
  const args = {...params, app_id: cfg.appid};
@@ -55,7 +55,9 @@ function request(method, path, params = {}) {
    res.on('end', () => {
     try {
      const data = decode(Buffer.concat(chunks).toString('utf8'));
-     if (res.statusCode < 200 || res.statusCode >= 300 || data.status === 'failed') throw Object.assign(new Error('ADAPAY_REQUEST_REJECTED'),{code:safeCode(data.error_code),verified:true,reason:reasonOf(data)});
+     const failedOperation = allowFailedOperation && method === 'GET'
+      && /^\/v1\/payments\/(reverse|confirm)\/[A-Za-z0-9_]+$/.test(path) && data.id && data.order_no;
+     if (res.statusCode < 200 || res.statusCode >= 300 || data.status === 'failed' && !failedOperation) throw Object.assign(new Error('ADAPAY_REQUEST_REJECTED'),{code:safeCode(data.error_code),verified:true,reason:reasonOf(data)});
      resolve(data);
     } catch (e) { reject(Object.assign(new Error('ADAPAY_REQUEST_FAILED'),{code:safeCode(e.code || e.message),verified:e.verified===true,reason:e.verified===true ? e.reason || '' : ''})); }
    });

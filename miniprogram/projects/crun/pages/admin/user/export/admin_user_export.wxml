@@ -8,3 +8,4 @@
   <view wx:if="{{reportUrl}}" class="ac-card ac-export-result"><view class="ac-section-head"><text class="ac-section-title">已生成的报表</text><text class="ac-badge green">可下载</text></view><view class="ac-row"><text class="ac-muted">生成时间</text><text>{{generatedAt || '—'}}</text></view><view wx:if="{{total!==null}}" class="ac-row"><text class="ac-muted">导出记录</text><text>{{total}} 条</text></view><view class="ac-form-actions"><button class="ac-secondary" bindtap="bindOpenTap" disabled="{{busy}}">打开文件</button><button class="ac-secondary" bindtap="bindCopy" disabled="{{busy}}">复制下载链接</button></view><button class="ac-ghost ac-delete-export" bindtap="bindDelTap" disabled="{{busy}}">删除导出文件</button></view>
   <view wx:elif="{{!loading}}" class="ac-footnote">当前账号还没有生成报表</view>
 </view>
+<app-dialog id="app-dialog" />

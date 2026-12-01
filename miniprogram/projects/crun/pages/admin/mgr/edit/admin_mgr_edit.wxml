@@ -15,3 +15,4 @@
     <button class="ac-primary" bindtap="bindFormSubmit" disabled="{{busy}}" loading="{{busy}}">{{busy?'正在保存…':'保存修改'}}</button>
   </block>
 </view>
+<app-dialog id="app-dialog" />

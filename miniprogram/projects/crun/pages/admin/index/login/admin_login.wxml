@@ -53,7 +53,7 @@
 
 		<!-- 客服开通：管理员发一次性邀请码，同意后当场建号并静默绑定当前微信 -->
 		<view class="ac-login-body" wx:else>
-			<view class="ac-login-hint">客服是工作人员，不需要学号、学生证等学生资料</view>
+			<view class="ac-login-hint">客服使用工作人员邀请码激活后台权限</view>
 			<view class="ac-login-fields">
 				<view class="ac-login-field">
 					<text class="icon-qrcode ac-login-field-icon"></text>
@@ -78,3 +78,4 @@
 	</view>
 
 </view>
+<app-dialog id="app-dialog" />

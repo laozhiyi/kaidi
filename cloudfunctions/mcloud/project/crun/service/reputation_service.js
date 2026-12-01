@@ -12,12 +12,19 @@ class ReputationService extends Base {
     const rows = [];
     let after = '';
     for (;;) {
-      const where = { _pid: pid, MAIL_ACCEPT_USER_ID: userId, MAIL_ADMIN_DELETED: cmd.neq(true), MAIL_OVERDUE_PENALTY: cmd.exists(true) };
+      const where = { _pid: pid, MAIL_ADMIN_DELETED: cmd.neq(true) };
+      const participant = cmd.or([
+        { MAIL_ACCEPT_USER_ID: userId, MAIL_OVERDUE_PENALTY: cmd.exists(true) },
+        { MAIL_OVERDUE_PENALTY_RIDERS: cmd.in([userId]) }
+      ]);
       if (after) where._id = cmd.gt(after);
-      const res = await db.collection(store.collection('mail')).where(where).field({ _id: true, MAIL_OVERDUE_PENALTY: true }).orderBy('_id', 'asc').limit(100).get();
+      const res = await db.collection(store.collection('mail')).where(cmd.and([where, participant])).field({ _id: true, MAIL_ACCEPT_USER_ID: true, MAIL_OVERDUE_PENALTY: true, MAIL_OVERDUE_PENALTY_HISTORY: true }).orderBy('_id', 'asc').limit(100).get();
       for (const row of res.data) {
-        const penalty = row && row.MAIL_OVERDUE_PENALTY;
-        if (penalty && Number(penalty.deduct) > 0) rows.push({ _id: row._id, ...penalty });
+        const current = row.MAIL_OVERDUE_PENALTY;
+        const penalties = (row.MAIL_OVERDUE_PENALTY_HISTORY || []).concat(current && row.MAIL_ACCEPT_USER_ID === userId ? [current] : []);
+        for (const penalty of penalties) {
+          if ((penalty.riderId || row.MAIL_ACCEPT_USER_ID) === userId && Number(penalty.deduct) > 0) rows.push({ _id: row._id, ...penalty });
+        }
       }
       if (res.data.length < 100) break;
       after = res.data[res.data.length - 1]._id;
@@ -87,7 +94,7 @@ class ReputationService extends Base {
       at: Number(row.FB_REVIEW_TIME) || 0,
       time: time.timestamp2Time(row.FB_REVIEW_TIME, 'Y-M-D h:m')
     })).concat(penalties.map(item => ({
-      _id: 'overdue:' + item._id, source: 'admin', score: 0, points: -Number(item.deduct),
+      _id: 'overdue:' + item._id + ':' + (item.at || 0), source: 'admin', score: 0, points: -Number(item.deduct),
       name: '管理员超时核验', role: '超时扣分', orderId: item._id,
       content: item.reason || '', at: Number(item.at) || 0,
       time: time.timestamp2Time(item.at, 'Y-M-D h:m')

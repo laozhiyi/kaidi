@@ -104,7 +104,8 @@ test('sent and received review lists expose public profiles and ratings without 
     const result = await service.myList(user, 1, direction);
     assert.equal(result.list.length, 1);
     const row = result.list[0];
-    assert.deepEqual(Object.keys(row).sort(), ['_id', 'REVIEW_NAME', 'REVIEW_PIC', 'REVIEW_SCORE', 'REVIEW_CONTENT'].sort());
+    assert.deepEqual(Object.keys(row).sort(), ['_id', 'REVIEW_NAME', 'REVIEW_PIC', 'REVIEW_SCORE', 'REVIEW_CONTENT', 'REVIEW_AUTO'].sort());
+    assert.equal(row.REVIEW_AUTO, false);
     assert.equal(row.REVIEW_NAME, name); assert.equal(row.REVIEW_PIC, avatar); assert.equal(row.REVIEW_SCORE, score); assert.equal(row.REVIEW_CONTENT, '沟通及时');
     assert.ok(!JSON.stringify(result).includes(id));
     // 已完成订单双方匿名：列表不能带出对方的称呼或头像。

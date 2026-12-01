@@ -2,9 +2,11 @@
 // 积分：订单完成 +100、邀请首单双方 +300、幂等与防刷，以及 point/my 的归属校验。
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { fixture } = require('../test-support/operations-fixture.cjs');
+const { runMiniProgram } = require('../test-support/miniprogram-module.cjs');
 
 const proof = ['cloud://bucket/private-evidence/rider/pickup.png'];
 const delivered = { note: '已送达', images: ['cloud://bucket/private-evidence/rider/proof.png'] };
@@ -57,8 +59,22 @@ test('送达满 8 小时自动确认收货同样 +100', async () => {
   const row = f.table('mail').get(id);
   assert.equal(row.MAIL_STATUS, 9);
   assert.equal(row.MAIL_AUTO_CONFIRMED, true);
+ assert.equal(row.MAIL_HISTORY.at(-1).actor,'system');
   assert.equal(balance(f, 'poster'), 100);
   assert.equal(logs(f, 'poster').length, 1);
+});
+
+test('人工核实送达后完结，同一单只发一次完单和邀请积分',async()=>{
+ const f=fixture(),id=await accepted(f);
+ bindInvite(f,'other','poster');
+ await delivered_(f,id);
+ await f.service.holdMail('admin',id,{requestId:f.req('hold'),note:'核实配送情况'});
+ const request={requestId:f.req('complete'),resolution:'complete',note:'已核对送达凭证'};
+ await f.service.resolveMail('admin',id,request);
+ await f.service.resolveMail('admin',id,request);
+ assert.equal(balance(f,'poster'),400);
+ assert.equal(balance(f,'other'),300);
+ assert.equal(logs(f,'poster').length,2);
 });
 
 test('重复请求、重放和二次调用都只发一次积分', async () => {
@@ -186,7 +202,7 @@ test('point/my 只返回本人的余额与明细，并按时间倒序分页', as
 });
 
 // ---- 积分商城：兑换免费打印券 ----
-// 兑换机制的用例按商品已上架处理；目录默认全部下架，见下方「下架」用例。
+// 付费商品的兑换机制用例按旧商品已上架模拟；实际目录见下方用例。
 const redeemSvc = f => Object.assign(new (f.load('point_service.js'))(), { onShelf: () => true });
 const setPoints = (f, userId, points) => { f.table('user').get(userId).USER_POINTS = points; };
 const redeemRows = (f, userId) => logs(f, userId).filter(row => row.reason === 'redeem');
@@ -220,7 +236,8 @@ test('积分不足时拒绝，余额与日志都不变；商品必须存在，�
   assert.deepEqual(JSON.parse(JSON.stringify((await service.items('poster')).items.map(({ id, name, cost, icon }) => ({ id, name, cost, icon })))), [
     { id: 'print_free', name: '免费打印券', cost: 100, icon: 'print' },
     { id: 'sto_minus3', name: '立减3元券', cost: 500, icon: 'sto' },
-    { id: 'free_order', name: '免单特权', cost: 1000, icon: 'official' }
+    { id: 'free_order', name: '免单特权', cost: 1000, icon: 'official' },
+    { id: 'charm', name: '挂件', cost: 0, icon: 'charm' }
   ]);
   await assert.rejects(() => service.redeem('ghost', { itemId: 'print_free', requestId: f.req('ghost') }), /注册/);
 });
@@ -450,13 +467,17 @@ test('核销：别人的券、不存在的券、非兑换记录都报「券不�
   assert.ok(routes.includes("'point/use': 'point_controller@use'"));
 });
 
-test('积分商品全部下架：列表不返回商品，兑换被拒绝且不扣分；已兑换的券仍可核销', async () => {
+test('积分商城只上架 0 积分挂件，旧商品不能新兑，历史券可重试和核销', async () => {
   const f = fixture(), shelf = new (f.load('point_service.js'))(), open = redeemSvc(f);
   setPoints(f, 'poster', 2000);
   const voucher = await open.redeem('poster', { itemId: 'print_free', requestId: f.req('before-off-shelf') });
   const listed = await shelf.items('poster');
-  assert.deepEqual(JSON.parse(JSON.stringify(listed.items)), []);
-  await assert.rejects(() => shelf.redeem('poster', { itemId: 'sto_minus3', requestId: f.req('off-shelf') }), /待上架/);
+  assert.deepEqual(Array.from(listed.items, ({ id, name, cost, icon }) => ({ id, name, cost, icon })), [
+    { id: 'charm', name: '挂件', cost: 0, icon: 'charm' }
+  ]);
+  for (const itemId of ['print_free', 'sto_minus3', 'free_order']) {
+    await assert.rejects(() => shelf.redeem('poster', { itemId, requestId: f.req('off-shelf-' + itemId) }), /待上架/);
+  }
   assert.equal(balance(f, 'poster'), 1900);
   assert.equal(redeemRows(f, 'poster').length, 1);
   // 同一请求的重试仍返回第一次的券码，不因下架报错。
@@ -466,4 +487,176 @@ test('积分商品全部下架：列表不返回商品，兑换被拒绝且不�
   assert.match(page, /<text class="mall-empty-title">商品待上架<\/text>/);
   assert.doesNotMatch(page, /onShelf|mall-off-tag|mall-card-off/);
   assert.doesNotMatch(fs.readFileSync(path.resolve(__dirname, '../../miniprogram/projects/crun/pages/my/wallet/wallet.js'), 'utf8'), /onShelf|offShelf/);
+});
+
+test('0 积分挂件也要求个人资料完善，且事务内重新检查最新资料', async () => {
+  const f = fixture(), service = new (f.load('point_service.js'))();
+  const user = f.table('user').get('poster');
+  const input = { itemId: 'charm', requestId: f.req('incomplete') };
+  user.USER_STATUS = 0;
+  user.USER_PROFILE_COMPLETE = false;
+  assert.equal((await service.items('poster')).profileComplete, false);
+  await assert.rejects(service.redeem('poster', input), /请先完善个人资料/);
+  user.USER_PROFILE_COMPLETE = true;
+  f.store.limit = async () => { f.table('user').get('poster').USER_PROFILE_COMPLETE = false; };
+  await assert.rejects(service.redeem('poster', input), /请先完善个人资料/);
+  assert.equal(redeemRows(f, 'poster').length, 0);
+  assert.equal(balance(f, 'poster'), 0);
+});
+
+test('只有个人资料、没有跑腿资料也能兑换挂件，0 分流水和券均可查询', async () => {
+  for (const status of [0, 8]) {
+    const f = fixture(), service = new (f.load('point_service.js'))();
+    const user = f.table('user').get('poster');
+    user.USER_STATUS = status;
+    user.USER_MOBILE_VERIFIED = false;
+    user.USER_FORMS.push({ mark: 'studentId', val: '202400000001' });
+    assert.deepEqual(Array.from(user.USER_FORMS, field => field.mark), ['sex', 'college', 'sub', 'campus', 'studentId']);
+    const catalog = await service.items('poster');
+    assert.equal(catalog.profileComplete, true);
+    assert.equal(catalog.items[0].limitPerUser, 1);
+    assert.equal(catalog.items[0].redeemedCount, 0);
+    assert.equal(catalog.items[0].redeemed, false);
+    const input = { itemId: 'charm', requestId: f.req('free') };
+    const first = await service.redeem('poster', input);
+    assert.equal(first.itemName, '挂件');
+    assert.equal(first.cost, 0);
+    assert.equal(first.points, 0);
+    assert.equal(balance(f, 'poster'), 0);
+    assert.match(first.code, /^[A-Z0-9]{8}$/);
+    const replay = await service.redeem('poster', input);
+    assert.equal(replay.code, first.code);
+    assert.equal(replay.id, first.id);
+    assert.equal(replay.alreadyRedeemed, true);
+    const next = { itemId: 'charm', requestId: f.req('free-again') };
+    await assert.rejects(service.redeem('poster', next), /该商品每人限兑1次/);
+    const item = (await service.items('poster')).items[0];
+    assert.equal(item.redeemedCount, 1);
+    assert.equal(item.redeemed, true);
+    assert.equal((await service.items('other')).items[0].redeemed, false);
+    assert.equal(redeemRows(f, 'poster').length, 1);
+    assert.equal(redeemRows(f, 'poster')[0].change, 0);
+    assert.equal((await service.my('poster')).list[0].change, 0);
+    assert.equal((await service.vouchers('poster')).list[0].id, first.id);
+    assert.equal((await service.useVoucher('poster', { id: first.id })).status, 'used');
+    await assert.rejects(service.redeem('poster', next), /该商品每人限兑1次/);
+    assert.equal((await service.items('poster')).items[0].redeemed, true);
+    assert.equal((await service.redeem('poster', input)).code, first.code);
+  }
+});
+
+test('两个不同请求并发兑换挂件，均通过预检查但事务只签发一张券', async () => {
+  const f = fixture(), service = new (f.load('point_service.js'))();
+  let ready = 0, proceed;
+  const bothReady = new Promise(resolve => { proceed = resolve; });
+  f.store.limit = async () => {
+    if (++ready === 2) proceed();
+    await bothReady;
+  };
+  const outcomes = await Promise.allSettled(['parallel-a', 'parallel-b'].map(key =>
+    service.redeem('poster', { itemId: 'charm', requestId: f.req(key) })));
+  const success = outcomes.filter(result => result.status === 'fulfilled');
+  const failure = outcomes.filter(result => result.status === 'rejected');
+  assert.equal(success.length, 1);
+  assert.equal(failure.length, 1);
+  assert.match(failure[0].reason.message, /该商品每人限兑1次/);
+  assert.equal(redeemRows(f, 'poster').length, 1);
+  assert.equal(redeemRows(f, 'poster')[0].code, success[0].value.code);
+  assert.equal((await service.items('poster')).items[0].redeemedCount, 1);
+});
+
+test('历史挂件券没有用户兑换计数也占用名额，原请求仍可取回券码', async () => {
+  const f = fixture(), service = new (f.load('point_service.js'))();
+  const input = { itemId: 'charm', requestId: f.req('legacy-charm') };
+  const id = f.store.schoolKey('crun', 'point', 'redeem', input.requestId, 'poster');
+  const at = Date.now();
+  f.table('point_log').set(id, {
+    _id: id, _pid: 'crun', userId: 'poster', reason: 'redeem', itemId: 'charm', itemName: '挂件',
+    code: 'OLD12345', change: 0, at, usedAt: at + 1
+  });
+  const item = (await service.items('poster')).items[0];
+  assert.equal(item.redeemedCount, 1);
+  assert.equal(item.redeemed, true);
+  await assert.rejects(service.redeem('poster', { ...input, requestId: f.req('after-legacy-charm') }), /该商品每人限兑1次/);
+  assert.equal((await service.redeem('poster', input)).code, 'OLD12345');
+  assert.equal(redeemRows(f, 'poster').length, 1);
+});
+
+test('已停用或正在停用复审的账号不能兑换挂件', async () => {
+  const f = fixture(), service = new (f.load('point_service.js'))();
+  const user = f.table('user').get('poster');
+  user.USER_STATUS = 9;
+  const input = { itemId: 'charm', requestId: f.req('disabled') };
+  await assert.rejects(service.redeem('poster', input), /账号不可用/);
+  user.USER_STATUS = 0;
+  user.USER_REVIEW_REQUIRED = true;
+  await assert.rejects(service.redeem('poster', input), /账号不可用/);
+  assert.equal(redeemRows(f, 'poster').length, 0);
+});
+
+test('积分入口由积分服务校验，接单入口仍走原有订单权限检查', async () => {
+  const controllerFile = path.resolve(__dirname, '../../cloudfunctions/mcloud/project/crun/controller/base_project_controller.js');
+  const module = { exports: {} };
+  const checked = [];
+  vm.runInNewContext(fs.readFileSync(controllerFile, 'utf8'), {
+    module,
+    require(name) {
+      if (name.endsWith('/base_controller.js')) return class {};
+      if (name.endsWith('/base_project_service.js')) return class { async initSetup() {} };
+      if (name.endsWith('/mail_service.js')) return class { async _user(id) { checked.push(id); } };
+      throw new Error('Unexpected dependency ' + name);
+    }
+  }, { filename: controllerFile });
+  const controller = new module.exports();
+  controller._userId = 'poster';
+  for (const route of ['point/items', 'point/my', 'point/redeem', 'point/vouchers', 'point/use']) {
+    controller._route = route;
+    await controller.initSetup();
+  }
+  assert.deepEqual(checked, []);
+  controller._route = 'mail/accept';
+  await controller.initSetup();
+  assert.deepEqual(checked, ['poster']);
+});
+
+test('商城在 0 分余额时展示挂件图片，资料未完善时引导填写', async () => {
+  const modals = [], navigation = [];
+  const wallet = path.resolve(__dirname, '../../miniprogram/projects/crun/pages/my/wallet/wallet.js');
+  const item = { id: 'charm', name: '挂件', cost: 0, icon: 'charm', limitPerUser: 1, redeemedCount: 0, redeemed: false };
+  let page, profileComplete = false, items = [item];
+  runMiniProgram(wallet, {
+    Page(definition) { page = { ...definition, setData(patch) { Object.assign(this.data, patch); } }; },
+    wx: { showModal: modal => modals.push(modal), navigateTo: options => navigation.push(options.url) },
+    require(name) {
+      if (name.endsWith('/project_biz.js')) return {};
+      if (name.endsWith('/passport_biz.js')) return { getToken: () => ({ id: 'poster', status: 0 }) };
+      if (name.endsWith('/cloud_helper.js')) return { callCloud: async () => ({ data: { items, points: 0, profileComplete } }) };
+      throw new Error('Unexpected dependency ' + name);
+    }
+  });
+  await page.onShow();
+  assert.equal(page.data.items[0].cost, 0);
+  assert.equal(page.data.items[0].disabled, false);
+  assert.equal(page.data.items[0].iconSrc, '/projects/crun/images/mall/charm.jpg');
+  assert.equal(page.data.items[0].limitPerUser, 1);
+  assert.equal(page.data.shopEmpty, false);
+  const tap = { currentTarget: { dataset: { id: 'charm' } } };
+  page.bindRedeemTap(tap);
+  assert.equal(modals[0].title, '完善个人资料');
+  modals[0].success({ confirm: true });
+  assert.deepEqual(navigation, ['/projects/crun/pages/my/personal/my_personal?retUrl=back']);
+  profileComplete = true;
+  await page.onShow();
+  page.bindRedeemTap(tap);
+  assert.equal(modals[1].content, '消耗 0 积分兑换挂件？');
+  item.redeemedCount = 1;
+  item.redeemed = true;
+  await page.onShow();
+  assert.equal(page.data.items[0].redeemed, true);
+  page.bindRedeemTap(tap);
+  await page._redeem(page.data.items[0]);
+  assert.equal(modals.length, 2, '已兑换卡片不再弹出确认或发起兑换');
+  items = [];
+  await page.onShow();
+  assert.equal(page.data.shopEmpty, true);
 });

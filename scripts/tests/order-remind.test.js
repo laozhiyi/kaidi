@@ -21,6 +21,11 @@ test('提醒发布人收货在同一订单上 5 分钟只能发一次，冷却�
   assert.equal(reminders(f).length, 1);
   assert.ok(first.nextRemindAt >= Date.now() + 4 * 60000, '返回下一次可提醒的时间');
   assert.ok(f.mail().MAIL_REMIND_AT > 0, '冷却时间点写在订单上，重启后仍然生效');
+  assert.deepEqual(await f.service.remindReceipt('rider',f.id,{requestId:f.req('remind')}),first);
+  const recovered=await new (f.load('request_recovery_service.js'))().recover('rider',{route:'mail/remind',requestId:f.req('remind'),id:f.id});
+  assert.deepEqual({...recovered.result},{...first});
+  assert.equal((await f.service.viewMail('rider',f.id)).MAIL_REMIND_AT,first.remindedAt);
+  assert.equal((await f.service.viewMail('other',f.id)).MAIL_REMIND_AT,undefined);
 
   await assert.rejects(() => f.service.remindReceipt('rider', f.id, { requestId: f.req('remind2') }), /分钟后再试/);
   assert.equal(reminders(f).length, 1, '冷却期内不再产生新的提醒消息');

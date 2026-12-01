@@ -9,8 +9,8 @@ const consent=()=>({accepted:true,userVersion:Versions.VERSION,privacyVersion:Ve
 function profile(f) {
  return {name:'同学',mobile:'13912345678',pic:'cloud://test/avatar.png',forms:[
   {mark:'sex',val:'男'},{mark:'college',val:'计算机学院'},{mark:'sub',val:'软件工程'},
-  {mark:'campus',val:'育才校区'},{mark:'studentId',val:'20240001'},
-  {mark:'studentCard',val:['cloud://test/student-card.png']},{mark:'disclaimer',val:true}
+  {mark:'campus',val:'育才校区'},{mark:'studentId',val:'202400000001'},
+  {mark:'disclaimer',val:true}
  ]};
 }
 test('legacy disclaimer and stale versions cannot author consent for a profile save',async()=>{

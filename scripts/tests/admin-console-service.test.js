@@ -168,7 +168,10 @@ function statusHarness(row) {
   vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../cloudfunctions/mcloud/project/crun/service/admin/admin_user_service.js'), 'utf8'), { module, require(request) {
     if (request.includes('base_project_admin_service')) return Base;
     if (request.includes('admin_mgr_service')) return class { async setUserAdminActive() {} };
-    if (request.endsWith('/profile_rules.js')) return { isComplete: user => !!user && user.USER_PROFILE_COMPLETE === true };
+    if (request.endsWith('/profile_rules.js')) return {
+      ...require('../../cloudfunctions/mcloud/project/crun/service/profile_rules.js'),
+      isComplete: user => !!user && user.USER_PROFILE_COMPLETE === true
+    };
     if (request.includes('admin_roles')) return { normalize: value => value, label: () => '', ofAdmin: admin => admin && admin.ADMIN_ROLE || 'admin', grantError: () => '', isStaff: () => false, ROLES: {} };
     if (request.includes('user_model')) return { getOne: async where => where.USER_MINI_OPENID === row.USER_MINI_OPENID ? row : null, edit: async (where, data) => { edited.push({ where, data }); Object.assign(row, data); }, count: async () => 1 };
     return {};

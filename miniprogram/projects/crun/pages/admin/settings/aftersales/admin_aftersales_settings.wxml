@@ -11,3 +11,4 @@
   <view class="ac-card-actions two"><button class="ac-primary" bindtap="bindSave" loading="{{busy}}" disabled="{{busy || loading || choosing}}">保存群信息</button><button class="ac-secondary" bindtap="bindViewPage">查看反馈页</button></view>
  </view>
 </view>
+<app-dialog id="app-dialog" />

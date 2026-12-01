@@ -6,6 +6,7 @@ const AppError = require('../../../framework/core/app_error.js');
 
 const endpoint = '/v3/fund-app/mch-transfer/transfer-bills';
 const terminal = ['SUCCESS', 'FAIL', 'CANCELLED'];
+const retryable = ['FAIL', 'CANCELLED'];
 
 async function read(id) {
  return store.get(store.database(), 'payment', id);
@@ -56,13 +57,7 @@ async function cancelIfExpired(id, record) {
  const response = await wxpay.request('POST', endpoint + '/out-bill-no/' + record.billNo + '/cancel', {});
  // 撤销是异步的：CANCELING 时保持待结算，由后续查询收敛到终态
  if (!response || response.out_bill_no !== record.billNo || !terminal.includes(response.state)) return;
- await store.transaction(async tx => {
-  const current = await store.get(tx, 'payment', id);
-  if (!current || current.billNo !== record.billNo || terminal.includes(current.status)) return;
-  const order = await store.get(tx, 'mail', current.orderId);
-  await store.set(tx, 'payment', id, { ...current, status: response.state, state: 'transfer_done', packageInfo: '', nextCheckAt: 0 });
-  if (order && order.MAIL_EARNINGS_STATUS === 'pending') await store.set(tx, 'mail', current.orderId, { ...order, MAIL_EARNINGS_STATUS: 'failed' });
- });
+ await update(id, record, response);
 }
 
 async function refresh(id, record) {
@@ -94,14 +89,49 @@ class EarningsService {
 
  // 骑手在「我的订单」详情页拉起确认收款所需的参数
  async confirmPackage(userId, orderId) {
+  await new (require('./mail_service.js'))()._user(userId);
   const order = await store.get(store.database(), 'mail', orderId);
-  if (!order || order.MAIL_ACCEPT_USER_ID !== userId) throw new AppError('此订单暂无待确认报酬');
+  if (!order || order.MAIL_ADMIN_DELETED || order.MAIL_ACCEPT_USER_ID !== userId || order.MAIL_PAYMENT_MODE !== 'wechat') throw new AppError('此订单暂无待确认报酬');
   if (order.MAIL_STATUS !== 9) throw new AppError('订单确认收货后，报酬将自动转入，请稍后再试');
   // 与 queue 使用同一 scopeKey：骑手请求处于订单所在校区上下文中，记录 id 一致
   const record = await read(store.scopeKey('transfer', orderId));
+  if (record?.rider === userId && retryable.includes(record.status)) return { confirm: null, retryAttempt: record.attempt || 1 };
   if (!record || record.rider !== userId || record.mode !== 'confirm' || record.state !== 'transfer_pending' ||
       record.status !== 'WAIT_USER_CONFIRM' || !record.packageInfo) return { confirm: null };
-  return { confirm: { appId: record.appid, mchId: record.merchant, package: record.packageInfo } };
+  const deadline = (Number(record.attemptedAt) || 0) + confirmWindowMs;
+  if (deadline <= Date.now()) return { confirm: null };
+  return { confirm: { appId: record.appid, mchId: record.merchant, package: record.packageInfo }, deadline };
+ }
+
+ async reissue(userId, orderId, attempt) {
+  await new (require('./mail_service.js'))()._user(userId);
+  const id = store.scopeKey('transfer', orderId), record = await read(id);
+  if (!record || record.orderId !== orderId || record.rider !== userId || record.appid !== config.appid
+      || record.merchant !== config.mchid || !config.ready()) throw new AppError('此订单暂无可重办报酬');
+  if ((record.attempt || 1) > attempt) return { queued: true };
+  if ((record.attempt || 1) !== attempt || !retryable.includes(record.status)) throw new AppError('请先核对原转账状态');
+  const response = await wxpay.request('GET', endpoint + '/out-bill-no/' + record.billNo);
+  if (!response || response.out_bill_no !== record.billNo || !retryable.includes(response.state) ||
+      !sameIfPresent(response.appid,record.appid) || !sameIfPresent(response.mch_id,record.merchant) ||
+      !sameIfPresent(response.transfer_amount,record.amount) || !sameIfPresent(response.openid,record.openid)) {
+   throw new AppError('渠道未确认原转账失败或撤销，请稍后核对');
+  }
+  await store.transaction(async tx => {
+   const current = await store.get(tx,'payment',id), order = await store.get(tx,'mail',orderId);
+   if (!current || current.rider !== userId || !order || order.MAIL_ADMIN_DELETED || order.MAIL_ACCEPT_USER_ID !== userId ||
+       order.MAIL_STATUS !== 9 || order.MAIL_REFUND_STATUS || order.MAIL_PAYMENT_MODE !== 'wechat' || order.MAIL_PAY_STATUS !== 1 ||
+       Math.floor(order.MAIL_TOTAL_FEE * 9 / 10) !== current.amount) throw new AppError('此订单暂不可重办报酬');
+   if ((current.attempt || 1) > attempt) return;
+   if (current.billNo !== record.billNo || !retryable.includes(current.status) || order.MAIL_EARNINGS_STATUS !== 'failed') throw new AppError('转账状态已变化，请刷新');
+   const next = { ...current, billNo:store.key('earnings',id,attempt+1), attempt:attempt+1, status:'CREATED', state:'transfer_pending',
+    attemptedAt:0, wechatBillNo:'', packageInfo:'', nextCheckAt:Date.now() };
+   await store.set(tx,'payment',next.billNo,{_pid:'crun',kind:'transfer_pointer',transferId:id,schoolId:current.schoolId,campusId:current.campusId});
+   await store.set(tx,'operation_audit',store.key('earnings-reissue',record.billNo),{_pid:'crun',action:'earnings_reissue',orderId,
+    fromBill:record.billNo,toBill:next.billNo,channelStatus:response.state,at:Date.now()});
+   await store.set(tx,'payment',id,next);
+   await store.set(tx,'mail',orderId,{...order,MAIL_EARNINGS_STATUS:'pending'});
+  });
+  return { queued:true };
  }
 
  async queue(orderId) {
@@ -147,9 +177,8 @@ class EarningsService {
   if (!config.ready()) return;
   let record = await read(id);
   if (!record || record.merchant !== config.mchid || record.appid !== config.appid) return;
-  // 等待骑手确认的转账：仅在超时时查询并撤销，否则保持等待
+  // 等待骑手确认时也查询渠道，回调丢失时仍能核实到账。
   if (record.state === 'transfer_pending' && record.status === 'WAIT_USER_CONFIRM') {
-   if (Date.now() - (record.attemptedAt || 0) < confirmWindowMs) return;
    const queried = await refresh(id, record);
    if (queried) await cancelIfExpired(id, queried);
    return;

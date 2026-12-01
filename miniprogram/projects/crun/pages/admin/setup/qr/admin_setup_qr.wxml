@@ -14,3 +14,4 @@
   <view class="ac-form-actions"><button wx:if="{{qrUrl && !imageError}}" class="ac-primary" bindtap="bindPreview">查看大图</button><button class="ac-secondary" bindtap="load" disabled="{{loading}}" loading="{{loading}}">{{qrUrl?'重新生成':'生成小程序码'}}</button></view>
   <view class="ac-card ac-qr-guide"><view class="ac-section-title">推广使用</view><view class="ac-row-desc">可用于校区服务点、宣传海报或群内分享。展示时请保持图片清晰，保留四周留白。</view></view>
 </view>
+<app-dialog id="app-dialog" />

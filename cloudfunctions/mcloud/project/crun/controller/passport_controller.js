@@ -39,10 +39,11 @@ class PassportController extends BaseProjectController {
  }
 
  async _checkProfileContent(input) {
-  await store.limit('crun', this._userId, 'profile_audit', 10, 60000);
-  await contentCheck.trackCloudImages([input.pic]);
+  input.forms = profileRules.withoutStudentCard(input.forms);
   const error = profileRules.validationError(input);
   if (error) this.AppError(error);
+  await store.limit('crun', this._userId, 'profile_audit', 10, 60000);
+  await contentCheck.trackCloudImages([input.pic]);
   await contentCheck.checkTextMultiClient(profileRules.textForAudit(input), { scene: 1, byField: true });
  }
 

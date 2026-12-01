@@ -46,3 +46,4 @@
   </block>
 </view>
 <message-popup />
+<app-dialog id="app-dialog" />

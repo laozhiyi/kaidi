@@ -1,3 +1,4 @@
+const Dialog = require('../../../helper/dialog_helper.js');
 const cloud = require('../../../helper/cloud_helper.js');
 const Passport = require('../../../comm/biz/passport_biz.js');
 const Admin = require('../../../comm/biz/admin_biz.js');
@@ -132,12 +133,12 @@ function orderChanged(route, result) {
   for (const listener of changeListeners) { try { listener({ route, id: result._id || result.id }); } catch (_) {} }
  }
 }
-async function upload(paths) {
+async function upload(paths, orderId) {
  if(!Array.isArray(paths)||paths.length>10)throw new Error('最多上传10张图片');
  if (!paths.length) return [];
  const generation = sessionGeneration;
  const isCurrent = () => { if (generation !== sessionGeneration) throw new Error('登录状态已变化，请重新选择图片'); };
- const config=await get('operations/config'),result=[];
+ const config=await get('operations/config',orderId?{orderId}:{}),result=[];
  isCurrent();
  for(const original of paths){
   if(original.startsWith('cloud://')){result.push(original);continue;}
@@ -152,13 +153,13 @@ async function upload(paths) {
  return result;
 }
 // 凭证视频：每条凭证最多1段、15秒内，直接上传原始文件（不压缩）。
-async function uploadVideo(paths) {
+async function uploadVideo(paths, orderId) {
  if (!Array.isArray(paths)) throw new Error('视频参数无效');
  if (paths.length > 1) throw new Error('每条凭证最多上传1段视频');
  if (!paths.length) return [];
  const generation = sessionGeneration;
  const isCurrent = () => { if (generation !== sessionGeneration) throw new Error('登录状态已变化，请重新选择视频'); };
- const config = await get('operations/config'), result = [];
+ const config = await get('operations/config',orderId?{orderId}:{}), result = [];
  for (const original of paths) {
   if (String(original).startsWith('cloud://')) { result.push(original); continue; }
   const info = await new Promise((resolve, reject) => wx.getFileInfo({ filePath: original, success: resolve, fail: reject }));
@@ -191,27 +192,32 @@ async function subscribeChat() {
   return result[config.chatTemplateId] === 'accept' ? 'subscribed' : 'declined';
  } catch (_) { return 'failed'; }
 }
-function error(e){
+function error(e, origin = Dialog.currentPage()){
  const recover = e && e.recover;
  const message = e && (e.msg || e.message) || '';
  const profileAgreement = /^请到个人资料阅读并确认新版用户服务协议与隐私政策后再(?:发单|接单)$/.test(message);
  const riderAgreement = message === '请到跑腿结算页阅读并确认新版骑手协议';
  if (!recover && (profileAgreement || riderAgreement)) {
-  const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
-  const origin = pages[pages.length - 1], scope = cloud.scopeKey ? cloud.scopeKey() : '', generation = sessionGeneration, userId = Passport.getUserId();
-  wx.showModal({title:'请先确认协议',content:message,showCancel:true,confirmText:'去确认协议',cancelText:'暂不处理',success:res=>{
+  const scope = cloud.scopeKey ? cloud.scopeKey() : '', generation = sessionGeneration, userId = Passport.getUserId();
+  Dialog.showModal({title:'请先确认协议',content:message,showCancel:true,confirmText:'去确认协议',cancelText:'暂不处理',success:res=>{
    if (!res.confirm || generation !== sessionGeneration || userId !== Passport.getUserId() || scope !== (cloud.scopeKey ? cloud.scopeKey() : '')) return;
    if (origin && typeof getCurrentPages === 'function' && getCurrentPages().slice(-1)[0] !== origin) return;
    const path = profileAgreement ? 'personal/my_personal?retUrl=back&focus=agreement' : 'settlement/settlement?focus=agreement';
-   wx.navigateTo({url:'/projects/crun/pages/my/'+path,fail:()=>wx.showModal({title:'暂时无法打开',content:'请返回“我的”，打开'+(profileAgreement?'个人资料':'跑腿结算')+'确认协议。当前内容已保留。',showCancel:false})});
-  }});
+   wx.navigateTo({url:'/projects/crun/pages/my/'+path,fail:()=>Dialog.showModal({title:'暂时无法打开',content:'请返回“我的”，打开'+(profileAgreement?'个人资料':'跑腿结算')+'确认协议。当前内容已保留。',showCancel:false}, origin)});
+  }}, origin);
   return;
  }
- wx.showModal({title:'操作未完成',content:e && (e.msg || e.message) || '网络异常，请重试',showCancel:!!recover,confirmText:recover?'核对上次':'确定',cancelText:'稍后',success:async res=>{
+ Dialog.showModal({title:'操作未完成',content:e && (e.msg || e.message) || '网络异常，请重试',showCancel:!!recover,confirmText:recover?'核对上次':'确定',cancelText:'稍后',success:async res=>{
   if (!recover || !res.confirm) return;
   wx.showLoading({title:'核对上次提交',mask:true});
-  try { const result=await recover(); wx.hideLoading(); wx.showModal({title:'上次提交已核对',content:result.state==='committed'?'上次提交已保存，请查看最新记录后再继续。当前修改仍保留。':'上次提交未保存且已停止，可以继续提交当前内容。',showCancel:false}); }
-  catch (next) { wx.hideLoading(); error(next); }
- }});
+  try {
+   const result=await recover();
+   const decision = result.result && result.result.decision;
+   const saved = decision === 'agree' ? '上次答复已保存：同意修改。' : decision === 'reject' ? '上次答复已保存：不同意修改。' : '上次提交已保存，请查看最新记录后再继续。当前修改仍保留。';
+   wx.hideLoading();
+   Dialog.showModal({title:'上次提交已核对',content:result.state==='committed'?saved:'上次提交未保存且已停止，可以继续提交当前内容。',showCancel:false}, origin);
+  }
+  catch (next) { wx.hideLoading(); error(next, origin); }
+ }}, origin);
 }
 module.exports={get,command,pendingCommand,recoverCommand,upload,uploadVideo,subscribe,subscribeChat,requestId,error,scopeKey:()=>cloud.scopeKey ? cloud.scopeKey() : '',clearUploadCache:()=>uploadCache.clear(),onOrderChanged(listener){changeListeners.add(listener);return()=>changeListeners.delete(listener);}};

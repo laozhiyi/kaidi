@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
+const { runWithDialogs } = require('./dialog-mock.cjs');
 const root = path.resolve(__dirname, '../..');
 const mini = path.join(root, 'miniprogram');
 function harness(relative, get = () => ({}), options = {}) {
@@ -40,7 +40,7 @@ function harness(relative, get = () => ({}), options = {}) {
   Admin.canGrantRole = role => options.root === true ? true : options.superAdmin === false ? (!role || role === 'service') : (!role || ['admin', 'service'].includes(role));
   // Use the production validation rules and content summary helper.
   const adminModule = { exports: {} };
-  vm.runInNewContext(fs.readFileSync(path.join(mini, 'comm/biz/admin_biz.js'), 'utf8'), { module: adminModule, require: request => request.endsWith('/base_biz.js') ? class {} : {} });
+  runWithDialogs(fs.readFileSync(path.join(mini, 'comm/biz/admin_biz.js'), 'utf8'), { module: adminModule, require: request => request.endsWith('/base_biz.js') ? class {} : {} });
   for (const name of ['CHECK_FORM_MGR_ADD', 'CHECK_FORM_MGR_EDIT', 'CHECK_FORM_MGR_PWD', 'setContentDesc']) Admin[name] = adminModule.exports[name];
   const cloud = {
     callCloud: async (route, params) => ({ code: 200, data: await Ops.get(route, params) }),
@@ -66,7 +66,7 @@ function harness(relative, get = () => ({}), options = {}) {
     const absolute = path.join(mini, file);
     if (!page && cache[absolute]) return cache[absolute];
     const module = { exports: {} };
-    vm.runInNewContext(fs.readFileSync(absolute, 'utf8'), {
+    runWithDialogs(fs.readFileSync(absolute, 'utf8'), {
       module, exports: module.exports, console, wx, Date, setTimeout, clearTimeout,
       getCurrentPages: () => Array(options.stackLength || 1).fill({}),
       Page: value => { definition = value; }, Component: value => { definition = value; },

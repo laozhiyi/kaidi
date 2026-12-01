@@ -21,6 +21,7 @@
       <view wx:if="{{detail.MAIL_OBJ.desc}}" class="ac-field"><view class="ac-field-label">订单备注</view><view class="ac-field-value">{{detail.MAIL_OBJ.desc}}</view></view>
       <view class="ac-row"><text class="ac-muted">包裹组成</text><text>小件 {{detail.MAIL_OBJ.small || 0}} · 中件 {{detail.MAIL_OBJ.medium || 0}} · 大件 {{detail.MAIL_OBJ.large || 0}}</text></view>
       <view class="ac-images"><image wx:for="{{detail.MAIL_MEDIA.pickup}}" wx:key="*this" class="ac-image" mode="aspectFill" src="{{item}}" data-url="{{item}}" bindtap="bindImage" /></view>
+      <video wx:if="{{detail.MAIL_MEDIA.pickupVideo[0]}}" class="ac-proof-video" src="{{detail.MAIL_MEDIA.pickupVideo[0]}}" show-center-play-btn />
       <view wx:if="{{detail.MAIL_MEDIA_ERROR}}" class="ac-notice amber">{{detail.MAIL_MEDIA_ERROR}}</view>
     </view>
     <view class="ac-card"><view class="ac-section-title">联系人与参与人</view>
@@ -30,6 +31,8 @@
     </view>
     <view wx:if="{{detail.MAIL_EXCEPTION || detail.MAIL_DELIVERY_PROOF}}" class="ac-card"><view class="ac-section-title">履约与异常凭证</view>
       <view wx:if="{{detail.MAIL_DELIVERY_PROOF}}" class="ac-field"><view class="ac-field-label">送达说明</view><view class="ac-field-value">{{detail.MAIL_DELIVERY_PROOF.note || '无补充说明'}}</view><view class="ac-images"><image wx:for="{{detail.MAIL_MEDIA.proof}}" wx:key="*this" class="ac-image" mode="aspectFill" src="{{item}}" data-url="{{item}}" bindtap="bindImage" /></view></view>
+      <video wx:if="{{detail.MAIL_MEDIA.proofVideo[0]}}" class="ac-proof-video" src="{{detail.MAIL_MEDIA.proofVideo[0]}}" show-center-play-btn />
+      <video wx:if="{{detail.MAIL_MEDIA.priceVideo[0]}}" class="ac-proof-video" src="{{detail.MAIL_MEDIA.priceVideo[0]}}" show-center-play-btn />
       <view wx:if="{{detail.MAIL_EXCEPTION}}" class="ac-field"><view class="ac-field-label">异常原因 · {{detail.MAIL_EXCEPTION.reason}}</view><view class="ac-field-value">{{detail.MAIL_EXCEPTION.note}}</view><view wx:if="{{detail.MAIL_EXCEPTION.result}}" class="ac-notice">最近处理结果：{{detail.MAIL_EXCEPTION.result}}</view><view class="ac-images"><image wx:for="{{detail.MAIL_MEDIA.exception}}" wx:key="*this" class="ac-image" mode="aspectFill" src="{{item}}" data-url="{{item}}" bindtap="bindImage" /></view></view>
     </view>
     <view wx:if="{{detail.MAIL_OVERDUE_DELIVERY || detail.overdueMinutes > 0 || detail.MAIL_OVERDUE_PENALTY}}" class="ac-card">
@@ -48,6 +51,8 @@
     <view wx:if="{{detail.history.length}}" class="ac-card"><view class="ac-section-head"><text class="ac-section-title">履约与处理时间线</text><text class="ac-muted">{{detail.history.length}} 条</text></view><view class="ac-timeline"><view class="ac-event" wx:for="{{detail.history}}" wx:key="key"><view class="ac-event-title"><text>{{item.label}}</text><text class="ac-muted">{{item.actorText}}</text></view><view class="ac-event-time">{{item.timeText}}</view><view wx:if="{{item.note}}" class="ac-event-note">{{item.note}}</view></view></view></view>
     <view wx:if="{{detail.canProcess}}" class="ac-card">
       <view class="ac-section-head"><text class="ac-section-title">{{detail.MAIL_STATUS===3?'处理异常':'人工介入'}}</text><text class="ac-badge">记录处理依据</text></view>
+      <view wx:if="{{detail.MAIL_EXCEPTION.reason === '未收到'}}" class="ac-notice">请核对取件记录、送达凭证和线下失物登记，并填写核验结果。</view>
+      <view wx:if="{{detail.MAIL_EXCEPTION.damageEvidence}}" class="ac-notice">请核对外包装、面单、损坏部位照片与取件和送达凭证，记录损坏责任。</view>
       <view wx:if="{{detail.MAIL_PAYMENT_MODE!=='offline'}}" class="ac-notice amber">历史支付订单请先人工核对资金情况，再决定处理方式。</view>
       <picker wx:if="{{detail.MAIL_STATUS===3}}" range="{{resolutions}}" value="{{resolutionIndex}}" bindchange="bindResolution" disabled="{{busy}}"><view class="ac-form-picker"><text>{{resolutions[resolutionIndex]}}</text><text>⌄</text></view></picker>
       <view wx:else class="ac-notice">转入异常处理后，订单将暂停正常履约流程。</view>
@@ -55,6 +60,8 @@
       <button class="ac-primary" bindtap="bindProcess" loading="{{busy}}" disabled="{{busy || loading || error}}">{{detail.MAIL_STATUS===3?'提交异常处理结果':'转入异常处理'}}</button>
     </view>
     <view wx:else class="ac-notice">订单已结束，可查看订单信息与历史处理记录。</view>
-    <view wx:if="{{!isServiceAdmin}}" class="ac-card ac-danger-zone"><view class="ac-section-title">危险操作</view><view class="ac-muted">删除后订单将从管理员和用户端列表中隐藏，订单历史记录会保留。</view><button class="ac-danger" bindtap="bindDelete" loading="{{busy}}" disabled="{{busy || loading || error}}">删除订单</button></view>
+    <view wx:if="{{detail.MAIL_REFUND_STATUS === 'failed' || detail.MAIL_REFUND_STATUS === 'needs_review' || detail.MAIL_EARNINGS_STATUS === 'failed'}}" class="ac-notice amber">有款项待核对，请查看原支付渠道的退款或结算记录。</view>
+    <view wx:if="{{!isServiceAdmin}}" class="ac-card ac-danger-zone"><view class="ac-section-title">危险操作</view><view class="ac-muted">{{detail.canProcess || detail.MAIL_STATUS === -1 ? '请先处理订单，完结或取消后才能删除。' : '删除后订单将从管理员和用户端列表中隐藏，订单历史记录会保留。'}}</view><button class="ac-danger" bindtap="bindDelete" loading="{{busy}}" disabled="{{busy || loading || error || (detail.MAIL_STATUS !== 9 && detail.MAIL_STATUS !== 99)}}">删除订单</button></view>
   </block>
 </view>
+<app-dialog id="app-dialog" />

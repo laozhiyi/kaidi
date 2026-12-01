@@ -1,1 +1,2 @@
 <view wx:if="{{isAdmin}}" class="ac-page"><view class="ac-card ac-state"><view class="ac-state-title">{{error?'页面暂未打开':'正在打开管理页面…'}}</view><button wx:if="{{error}}" class="ac-secondary" bindtap="bindRetry">重新打开</button></view></view>
+<app-dialog id="app-dialog" />

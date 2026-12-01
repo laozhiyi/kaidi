@@ -53,7 +53,7 @@
 .publish-page .pub-card-take .pub-heading { margin-bottom: 12rpx; }
 .publish-page .pub-card-take .pub-price-editor { margin-bottom: 18rpx; }
 .publish-page .pub-package-take { position: relative; }
-.publish-page .pub-package-guide-tag { display: inline-block; margin: 6rpx auto 0; padding: 2rpx 12rpx; border-radius: 999rpx; background: #e8f1fc; color: #397bc8; font-size: 20rpx; line-height: 1.5; }
+.publish-page .pub-package-guide-tag { display: inline-block; margin: 6rpx auto 0; padding: 2rpx 12rpx; border-radius: 999rpx; background: #e8f1fc; color: #397bc8; font-size: 20rpx; line-height: 1.5; text-align: center; white-space: nowrap; }
 .publish-page .pub-size-guide-title { display: flex; align-items: center; }
 .publish-page .pub-size-guide-title .pub-parcel-take { flex-shrink: 0; margin: 0 14rpx 0 0; }
 .publish-page .pub-size-guide-line { margin-top: 6rpx; color: #94a3b8; font-size: 22rpx; line-height: 1.6; }

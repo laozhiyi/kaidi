@@ -14,7 +14,7 @@ async function accepted() {
   return Object.assign(f, { id, mail, notes });
 }
 const propose = (f, price, reason = '实际是大件', key = 'propose') => f.service.proposePrice('rider', f.id, { requestId: f.req(key), price, reason });
-const respond = (f, decision, key = 'respond', actor = 'poster') => f.service.respondPrice(actor, f.id, { requestId: f.req(key), decision });
+const respond = (f, decision, key = 'respond', actor = 'poster') => f.service.respondPrice(actor, f.id, { requestId: f.req(key), decision, quote: String(f.table('mail').get(f.id).MAIL_PRICE_ADJUST?.count || '') });
 const pickup = (f, key = 'pickup') => f.service.pickupMail('rider', f.id, { requestId: f.req(key), images: ['cloud://bucket/private-evidence/rider/pickup.png'] });
 
 test('骑手申请调价后只通知发布人，发布人同意后订单费用改为新价格并通知骑手', async () => {
@@ -160,15 +160,30 @@ test('详情页显示「含上楼费」，没有上楼费时不显示', () => {
   assert.equal(MailUI.detail({ ...mail(2), MAIL_OBJ: { serviceType: 'send', price: 5, tip: 2 } }, now).tipText, '');
 });
 
-test('异常恢复到待收货后重新计时 8 小时，不会被立刻自动确认', async () => {
+test('异常恢复保留原送达时间，仅顺延实际暂停时长', async () => {
   const f = await accepted();
   await pickup(f);
   await f.service.deliverMail('rider', f.id, { requestId: f.req('deliver'), note: '已放到门口', images: ['cloud://bucket/private-evidence/rider/one.png'] });
-  const old = Date.now() - 9 * 3600000;
+  const old = Date.now() - 7 * 3600000;
   f.table('mail').set(f.id, { ...f.mail(), MAIL_DELIVERED_TIME: old, MAIL_AUTO_CONFIRM_AT: old + 8 * 3600000 });
   await f.service.holdMail('admin', f.id, { requestId: f.req('exception'), note: '外包装破损，管理员介入处理' });
+  f.mail().MAIL_EXCEPTION.at -= 30 * 60000;
   await f.service.resolveMail('admin', f.id, { requestId: f.req('resolve'), resolution: 'resume', note: '核实后恢复' });
   assert.equal(f.mail().MAIL_STATUS, 2);
-  assert.ok(f.mail().MAIL_DELIVERED_TIME > Date.now() - 60000, '送达时间按恢复时刻重新计算');
-  assert.ok(f.mail().MAIL_AUTO_CONFIRM_AT > Date.now() + 7 * 3600000);
+  assert.equal(f.mail().MAIL_DELIVERED_TIME, old);
+  assert.ok(f.mail().MAIL_RECEIPT_PAUSED_MS >= 30 * 60000);
+  assert.equal(f.mail().MAIL_AUTO_CONFIRM_AT, old + 8 * 3600000 + f.mail().MAIL_RECEIPT_PAUSED_MS);
+});
+
+test('旧调价窗口无法确认新报价，凭证只向订单双方发放', async () => {
+  const f = await accepted();
+  await propose(f, '3.00');
+  const first = String(f.mail().MAIL_PRICE_ADJUST.count);
+  await respond(f, 'reject');
+  await f.service.proposePrice('rider', f.id, { requestId: f.req('second-quote'), price:'4.00', reason:'实际是大件', images:['cloud://proof/parcel.jpg'] });
+  await assert.rejects(f.service.respondPrice('poster', f.id, { requestId:f.req('stale-quote'), quote:first, decision:'agree' }), /报价已变化/);
+  assert.equal(f.mail().MAIL_PRICE_ADJUST.status, 'pending');
+  const poster = await f.service.viewMail('poster',f.id);
+  assert.equal(poster.MAIL_MEDIA.priceProof.length, 1);
+  assert.equal((await f.service.viewMail('other',f.id)).MAIL_PRICE_ADJUST, undefined);
 });

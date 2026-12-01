@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
+const { runWithDialogs } = require('../test-support/dialog-mock.cjs');
 const { notificationStub } = require('../test-support/notification-client-harness.cjs');
 const root = path.resolve(__dirname, '../..');
 const pages = 'miniprogram/projects/crun/pages/';
@@ -77,7 +77,7 @@ function harness(options = {}) {
   let app, token = options.guest ? null : { id: 'poster', sessionToken: 'b'.repeat(64), name: '小周', pic: 'cloud://avatar', status: 1, phoneVerified: true, profileComplete: true }, stopped = 0;
   const user = { USER_AGREEMENTS: {userVersion:'2026-11-27',privacyVersion:'2026-11-27',acceptedAt:1}, USER_NAME: '小周', USER_MOBILE: '13800000000', USER_MOBILE_VERIFIED: true, USER_PROFILE_COMPLETE: true, USER_PIC: 'cloud://avatar', USER_STATUS: 1, USER_FORMS: [
     { mark: 'campus', val: '育才校区' }, { mark: 'sex', val: '男' }, { mark: 'college', val: computingCollege }, { mark: 'sub', val: '软件工程' },
-    { mark: 'studentId', val: '20240001' }, { mark: 'studentCard', val: ['cloud://test/student-card.png'] }, { mark: 'disclaimer', val: true },
+    { mark: 'studentId', val: '202400000001' }, { mark: 'disclaimer', val: true },
     { mark: 'contacts', val: [{ name: '甲', phone: '13800000001', isDefault: false }, { name: '乙', phone: '13800000002', isDefault: true }] },
     { mark: 'addresses', val: [{ label: '宿舍', detail: '一栋', isDefault: false }, { label: '学院', detail: '二栋', isDefault: true }] }
   ] };
@@ -136,7 +136,7 @@ function harness(options = {}) {
     const filename = path.resolve(root, relative);
     if (modules.has(filename)) return modules.get(filename).exports;
     const module = { exports: {} }; modules.set(filename, module);
-    vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
+    runWithDialogs(fs.readFileSync(filename, 'utf8'), {
       module, console, wx, Date, setTimeout, clearTimeout, getCurrentPages: () => [{}, {}],
       Page: definition => definitions.set(filename, definition), App: definition => { app = definition; },
       require(name) {
@@ -755,6 +755,54 @@ test('saving personal information persists the selected campus and preserves oth
   assert.equal(page.data.saving, false);
 });
 
+test('profile save validates the student ID before showing a cancellable summary and submits once', async () => {
+  const h = harness(), page = h.page('my/personal/my_personal.js');
+  await readyProfile(h, page);
+  h.user.USER_FORMS.push({ mark: 'studentCard', type: 'image', val: ['cloud://legacy-card'] });
+  page.applyUser(page, h.user);
+  assert.ok(!page.data.formForms.some(item => item.mark === 'studentCard'));
+  const dialogs = [];
+  h.wx.showModal = options => dialogs.push(options);
+  const editStudentId = value => page.bindProfileFieldInput(event({ field: 'profileStudentId' }, value));
+  const saves = () => h.calls.filter(call => call.route === 'passport/edit_base');
+  for (const invalid of ['', '12345678901', '1234567890123', '12345678901A']) {
+    editStudentId(invalid);
+    await page.bindPersonalSubmit();
+    assert.equal(page.data.guideField, 'studentId');
+    assert.match(page.data.saveError, /学号须为12位数字/);
+  }
+  assert.equal(dialogs.length, 0);
+  assert.equal(saves().length, 0);
+  assert.equal(h.uploads.length, 0);
+
+  editStudentId('012345678901');
+  const cancelled = page.bindPersonalSubmit();
+  await page.bindPersonalSubmit();
+  assert.equal(dialogs.length, 1);
+  const summary = dialogs[0];
+  assert.equal(summary.title, '核对个人资料');
+  assert.equal(summary.cancelText, '返回修改');
+  assert.equal(summary.confirmText, '确认保存');
+  assert.equal(summary.profileSummary, true);
+  assert.deepEqual(Array.from(summary.rows, row => row.label), ['昵称', '手机号', '性别', '学院', '专业', '学号', '所在校区']);
+  assert.equal(summary.rows.find(row => row.label === '学号').value, '012345678901');
+  assert.ok(summary.rows.some(row => row.label === '所在校区' && row.value === page.data.campus));
+  assert.equal(h.uploads.length, 0);
+  summary.success({ confirm: false, cancel: true });
+  await cancelled;
+  assert.equal(saves().length, 0);
+
+  const saved = page.bindPersonalSubmit();
+  dialogs[1].success({ confirm: true });
+  await page.bindPersonalSubmit();
+  await saved;
+  assert.equal(saves().length, 1);
+  assert.equal(saves()[0].params.forms.find(item => item.mark === 'studentId').val, '012345678901');
+  assert.ok(!saves()[0].params.forms.some(item => item.mark === 'studentCard'));
+  assert.ok(saves()[0].params.forms.some(item => item.mark === 'addresses'));
+  assert.equal(page.data.saving, false);
+});
+
 test('editing cached personal information is not overwritten by a background response', () => {
   const h = harness(), page = h.page('my/personal/my_personal.js'); page.applyUser(page, h.user);
   page.bindProfileNameInput(event({}, '新姓名')); page.applyUser(page, h.user);
@@ -937,14 +985,11 @@ test('unsupported profile capabilities still allow profile completion after expl
   page.bindSelectEducation(event({ value: computingCollege }));
   page.bindOpenEducationPicker(event({ kind: 'major' }));
   page.bindSelectEducation(event({ value: '软件工程' }));
-  page.bindProfileFieldInput(event({ field: 'profileStudentId' }, '20240001'));
-  assert.equal(typeof page.bindChooseStudentCard, 'function');
-  // Student card upload is no longer part of the profile flow.
+  page.bindProfileFieldInput(event({ field: 'profileStudentId' }, '202400000001'));
   page.bindDisclaimerTap();
   page.bindCampusChange(event({}, 0));
   await page.bindSubmitTap();
   assert.equal(page.data.saveError, '');
-  // 头像只需上传一次；学生证不再显示或要求上传。
   assert.equal(h.images.length, 1);
   assert.equal(h.calls.find(call => call.route === 'passport/register').params.mobile, '13912345678');
   assert.equal(h.calls.filter(call => /wechat_login|passport\/phone/.test(call.route)).length, 0);

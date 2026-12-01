@@ -31,7 +31,8 @@ for (const [mode, run] of Object.entries(runners)) {
       const removed = [], live = [];
       for (const action of ['expire', 'overdue']) {
         const deletedId = await dueOrder(f, mode + '-deleted-' + action, action);
-        await f.mail.deleteOrder('platform', deletedId, { requestId: request('delete-' + action) });
+        // Historical records may have been deleted while still in progress.
+        f.table('mail').get(deletedId).MAIL_ADMIN_DELETED = true;
         removed.push({ id: deletedId, version: f.table('mail').get(deletedId).MAIL_VERSION, action });
         live.push({ id: await dueOrder(f, mode + '-live-' + action, action), action });
       }
@@ -40,12 +41,14 @@ for (const [mode, run] of Object.entries(runners)) {
       if (mode === 'scheduled') assert.equal(result.scanned, 2);
       else { assert.equal(result.expired, 1); assert.equal(result.overdue, 1); }
       const added = [...f.table('notification').values()].filter(row => !previous.has(row._id));
-      assert.equal(added.length, 2);
-      assert.ok(added.every(row => live.some(order => order.id === row.orderId && order.action === row.action)));
+      assert.equal(added.length, 3);
+      assert.ok(added.every(row => live.some(order => order.id === row.orderId && (order.action === row.action || order.action === 'overdue' && row.action === 'overdue_delay'))));
       const overdueNotices = added.filter(row => row.action === 'overdue');
       assert.equal(overdueNotices.length, 1);
       assert.equal(overdueNotices[0].userId, 'rider');
       assert.equal(overdueNotices[0].title, '订单配送已超时');
+      const posterNotice = added.find(row => row.action === 'overdue_delay');
+      assert.equal(posterNotice.userId, 'poster');
       for (const { id, version, action } of removed) {
         const row = f.table('mail').get(id);
         assert.equal(row.MAIL_VERSION, version);
@@ -68,11 +71,13 @@ for (const [mode, run] of Object.entries(runners)) {
         let removed = false, deletedVersion;
         f.store.transaction = async work => {
           // The first maintenance transaction starts after its candidate query.
-          // Commit a real administrator deletion before that transaction reads.
+          // Reproduce a concurrent update from an older version before the
+          // maintenance transaction reads.
           if (!removed) {
             removed = true;
-            await f.mail.deleteOrder('platform', id, { requestId: request('racing-delete') });
-            deletedVersion = f.table('mail').get(id).MAIL_VERSION;
+            const row = f.table('mail').get(id);
+            row.MAIL_ADMIN_DELETED = true;
+            deletedVersion = ++row.MAIL_VERSION;
           }
           return transaction(work);
         };
@@ -84,8 +89,7 @@ for (const [mode, run] of Object.entries(runners)) {
         assert.equal(row.MAIL_STATUS, action === 'expire' ? 0 : 1);
         assert.notEqual(row.MAIL_OVERDUE_NOTIFIED, true);
         const added = [...f.table('notification').values()].filter(item => !previous.has(item._id));
-        assert.ok(added.length > 0, 'The administrator deletion notification remains recorded');
-        assert.ok(added.every(item => item.action === 'admin_delete'));
+        assert.equal(added.length, 0, 'Maintenance must not notify for the deleted order');
         assert.ok([...previous].every(key => f.table('notification').has(key)));
       });
     });

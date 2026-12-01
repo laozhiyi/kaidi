@@ -59,6 +59,7 @@ function adapayHarness() {
       require: n => {
         if (n === './operation_store.js') return storeWrapper;
         if (n === '../config/adapay_config.js') return cfg;
+        if (n === './order_rules.js') return f.load('order_rules.js');
         if (n === './adapay_api.js') return adapayApi;
         if (n === '../../../framework/tenancy/tenant_context.js') return { system: fn => fn(), run: (_, fn) => fn() };
         if (n === '../../../framework/cloud/cloud_base.js') return { getCloud: () => ({ getWXContext: () => ({ APPID: cfg.wxAppid, OPENID: 'poster', CLIENTIP: '127.0.0.1' }) }) };
@@ -70,6 +71,7 @@ function adapayHarness() {
           _record(tx, o, actor, action, reqId, note, fp, sfp, msg) {
             return f.service._record(tx, o, actor, action, reqId, note, fp, sfp, msg);
           }
+          expireSupplement(...args) { return f.service.expireSupplement(...args); }
           _quota(...args) { return f.service._quota(...args); }
         };
         if (n === './payment_service.js') return class { owned(uid, oid) { return new (f.load('payment_service.js'))().owned(uid, oid); } };
@@ -101,7 +103,7 @@ test('AdaPay price negotiation creates independent supplement payment, displays 
   await assert.rejects(f.service.proposePrice('rider', id, { requestId: f.req('tiny'), price: '10.01', reason: '略重' }), /0.02/);
   await f.service.proposePrice('rider', id, { requestId: f.req('prop'), price: '15.00', reason: '实际是大件' });
 
-  const agreed = await f.service.respondPrice('poster', id, { requestId: f.req('agree'), decision: 'agree' });
+  const agreed = await f.service.respondPrice('poster', id, { quote: String(f.table('mail').get(id).MAIL_PRICE_ADJUST.count), requestId: f.req('agree'), decision: 'agree' });
   assert.equal(agreed.requiresPayment, true);
   assert.equal(agreed.delta, 500);
   const supNo = agreed.payNo;
@@ -161,6 +163,9 @@ test('AdaPay price negotiation creates independent supplement payment, displays 
   assert.equal(ui.fee, '15.00');
   assert.equal(ui.priceAdjust.supplementPaidText, '5.00');
   assert.equal(ui.commission.net, '13.50');
+  const invalidNo = primaryNo + '_S9';
+  afterSup.MAIL_SUPPLEMENT_PAYMENTS.push({payNo:invalidNo,amount:101,status:'refunded',refundOnly:true});
+  f.table('payment').set(invalidNo,{state:'refunded',refundOnly:true});
 
   // 完成订单并分别分账（第一遍创建 confirm，第二遍核对终态）
   await f.service.pickupMail('rider', id, { requestId: f.req('pick-ok'), images: ['cloud://p'] });
@@ -176,6 +181,10 @@ test('AdaPay price negotiation creates independent supplement payment, displays 
   await service.reconcile(supNo);
   assert.equal(f.table('payment').get(supNo).state, 'complete');
   assert.equal(f.table('mail').get(id).MAIL_EARNINGS_STATUS, 'settled');
+  const fees = MailUI.detail({...f.table('mail').get(id),myaccept:true}).feeRows;
+  assert.deepEqual(fees.map(row=>[row.label,row.amount,row.earning,row.result]),[
+   ['首款','10.00','9.00',''],['补差价','5.00','4.50','已分账'],['无效补差价','1.01','','已原路退款']
+  ]);
   assert.equal(confirmed.length, 2);
   assert.deepEqual(confirmed.map(c => ({ amt: c.confirm_amt, rider: c.div_members[0].amount, platform: c.div_members[1].amount })), [
     { amt: '10.00', rider: '9.00', platform: '1.00' },
@@ -198,7 +207,7 @@ test('AdaPay order cancellation refunds primary and paid supplement separately, 
   });
   await f.service.acceptMail('rider', id, { requestId: f.req('acc') });
   await f.service.proposePrice('rider', id, { requestId: f.req('prop1'), price: '13.00', reason: '大件' });
-  const agree1 = await f.service.respondPrice('poster', id, { requestId: f.req('ag1'), decision: 'agree' });
+  const agree1 = await f.service.respondPrice('poster', id, { quote: String(f.table('mail').get(id).MAIL_PRICE_ADJUST.count), requestId: f.req('ag1'), decision: 'agree' });
   const sup1 = agree1.payNo;
 
   const reversed = [];
@@ -239,6 +248,25 @@ test('AdaPay order cancellation refunds primary and paid supplement separately, 
   assert.equal(f.table('mail').get(id).MAIL_REFUND_STATUS, 'success');
   assert.equal(f.table('mail').get(id).MAIL_PAY_STATUS, 2);
   assert.deepEqual(reversed.map(r => r.reverse_amt), ['10.00', '3.00']);
+  const late = 'MAIL' + '1'.repeat(28) + '_S2', order = f.table('mail').get(id);
+  order.MAIL_SUPPLEMENT_PAYMENTS.push({payNo:late,amount:200,status:'closed'});
+  f.table('payment').set(late,{_pid:'crun',provider:'adapay',appid:cfg.appid,prod:cfg.prod,orderId:id,
+   userId:'poster',openid:'poster',amount:200,state:'closed',kind:'supplement',providerId:'pay_late'});
+  const reverseRequest = adapayApi.request;
+  adapayApi.request = async (method,url,params) => url === '/v1/payments/pay_late'
+   ? {id:'pay_late',order_no:late,pay_amt:'2.00',pay_channel:'wx_lite',status:'succeeded'} : reverseRequest(method,url,params);
+  adapayApi.notification=()=>({order_no:late,status:'succeeded'});
+  assert.equal((await service.callback({})).statusCode,200);
+  assert.equal(f.table('payment').get(late).state,'pending');
+  assert.equal(f.table('mail').get(id).MAIL_REFUND_STATUS,'success','回调只排入渠道核对队列');
+  await service.reconcile(late);
+  assert.equal(f.table('mail').get(id).MAIL_REFUND_STATUS,'pending');
+  assert.equal(f.table('mail').get(id).MAIL_PAY_STATUS,2);
+  await service.reconcile(late);
+  await service.reconcile(late);
+  assert.equal(f.table('payment').get(late).state,'refunded');
+  assert.equal(f.table('mail').get(id).MAIL_REFUND_STATUS,'success');
+  assert.deepEqual(reversed.map(r=>r.reverse_amt),['10.00','3.00','2.00']);
 });
 
 test('overdue delivery requires rider reason, notifies poster, and lets manager decide reputation deduction', async () => {
@@ -295,7 +323,7 @@ test('overdue delivery requires rider reason, notifies poster, and lets manager 
   await assert.rejects(f.service.overduePenalty('admin', normalId, { requestId: f.req('pen-norm'), deduct: 2, reason: '未超时' }), /未发生超时/);
 });
 
-test('maintenance overdue reminder notifies only rider and rider can submit overdue reason directly before delivery', async () => {
+test('maintenance alerts both parties and lets the rider submit a reason and revised arrival time', async () => {
   const f = fixture();
   const svc = new (f.load('maintenance_service.js'))();
 
@@ -308,6 +336,7 @@ test('maintenance overdue reminder notifies only rider and rider can submit over
   assert.equal(added1.length, 1);
   assert.equal(added1[0].userId, 'rider');
   assert.equal(added1[0].title, '订单配送已超时');
+  assert.equal([...f.table('notification').values()].find(n => n.orderId === overdueOrder && n.action === 'overdue_delay').userId, 'poster');
 
   // 非接单骑手与未超时订单均不能提交超时说明
   await assert.rejects(f.service.explainOverdue('poster', overdueOrder, { requestId: f.req('exp-post'), reason: '越权' }), /接单骑手/);
@@ -316,7 +345,7 @@ test('maintenance overdue reminder notifies only rider and rider can submit over
   await assert.rejects(f.service.explainOverdue('rider2', freshOrder, { requestId: f.req('exp-fresh'), reason: '未超时' }), /尚未超时/);
 
   // 骑手提交超时说明后立即写入订单并通知发布者，且后续送达可自动沿用该理由
-  await f.service.explainOverdue('rider', overdueOrder, { requestId: f.req('exp-ok'), reason: '驿站爆仓排队约20分钟' });
+  await f.service.explainOverdue('rider', overdueOrder, { requestId: f.req('exp-ok'), reason: '驿站爆仓排队约20分钟', eta: new Date(Date.now() + 9 * 3600000).toISOString().slice(0,16).replace('T',' ') });
   const explainedMail = f.table('mail').get(overdueOrder);
   assert.equal(explainedMail.MAIL_OVERDUE_DELIVERY.reason, '驿站爆仓排队约20分钟');
   const explainNotices = [...f.table('notification').values()].filter(n => n.orderId === overdueOrder && n.action === 'overdue_reason');
@@ -355,7 +384,7 @@ test('order number aligns with merchant order number, supplements close on relea
   });
   await f.service.acceptMail('rider', created._id, { requestId: f.req('acc-aligned') });
   await f.service.proposePrice('rider', created._id, { requestId: f.req('prop-rel'), price: '5.00', reason: '大件' });
-  const agUnpaid = await f.service.respondPrice('poster', created._id, { requestId: f.req('ag-unpaid'), decision: 'agree' });
+  const agUnpaid = await f.service.respondPrice('poster', created._id, { quote: String(f.table('mail').get(created._id).MAIL_PRICE_ADJUST.count), requestId: f.req('ag-unpaid'), decision: 'agree' });
   assert.equal(agUnpaid.payNo, orderRow.MAIL_ID + '_S1');
   await f.service.releaseMail('rider', created._id, { requestId: f.req('rel-unpaid'), note: '无法取件' });
   assert.equal(f.table('mail').get(created._id).MAIL_SUPPLEMENT_PAYMENTS[0].status, 'closed');
@@ -363,7 +392,7 @@ test('order number aligns with merchant order number, supplements close on relea
   // 重新接单并完成第 2 次调价支付后释放订单，发布者编辑备注/取件码仍可保存且保留累计费用
   await f.service.acceptMail('rider', created._id, { requestId: f.req('acc-aligned-2') });
   await f.service.proposePrice('rider', created._id, { requestId: f.req('prop-paid'), price: '6.00', reason: '超重' });
-  const agPaid = await f.service.respondPrice('poster', created._id, { requestId: f.req('ag-paid'), decision: 'agree' });
+  const agPaid = await f.service.respondPrice('poster', created._id, { quote: String(f.table('mail').get(created._id).MAIL_PRICE_ADJUST.count), requestId: f.req('ag-paid'), decision: 'agree' });
   const supNo = agPaid.payNo;
   assert.equal(supNo, orderRow.MAIL_ID + '_S2');
 
@@ -439,4 +468,51 @@ test('order number aligns with merchant order number, supplements close on relea
   assert.equal(page3.list.length, 16);
   assert.equal(page3.hasMore, false);
   assert.equal(page3.list.at(-1).role, '超时扣分');
+});
+
+test('补差价到期后双方收到通知，价格不变且可继续取件', async () => {
+  const {f,service}=adapayHarness(), id=await f.publish();
+  const order=f.table('mail').get(id);
+  Object.assign(order,{MAIL_PAYMENT_MODE:'adapay',MAIL_PAY_STATUS:1,MAIL_TOTAL_FEE:1000});
+  order.MAIL_OBJ.price=10;
+  await f.service.acceptMail('rider',id,{requestId:f.req('expiry-accept')});
+  await f.service.proposePrice('rider',id,{requestId:f.req('expiry-proposal'),price:'15.00',reason:'包裹超重'});
+  const approved=await f.service.respondPrice('poster',id,{requestId:f.req('expiry-approve'),decision:'agree',quote:'1'});
+  const pending=f.table('mail').get(id);
+  pending.MAIL_PRICE_ADJUST.respondedAt=Date.now()-30*60000-1000;
+  await assert.rejects(service.prepareSupplement('poster',id,approved.payNo),/补差价已超时/);
+  await new (f.load('maintenance_service.js'))().run();
+  const after=f.table('mail').get(id);
+  assert.equal(after.MAIL_PRICE_ADJUST.status,'expired');
+  assert.equal(after.MAIL_SUPPLEMENT_PAYMENTS[0].status,'closed');
+  assert.equal(after.MAIL_TOTAL_FEE,1000);
+  const notices=[...f.table('notification').values()].filter(n=>n.orderId===id&&n.action==='price_expired');
+  assert.deepEqual(notices.map(n=>n.userId).sort(),['poster','rider']);
+  await f.service.pickupMail('rider',id,{requestId:f.req('expiry-pickup'),images:['cloud://pickup']});
+  assert.equal(f.table('mail').get(id).MAIL_STATUS,4);
+});
+
+test('骑手释放后原扣分留在原骑手，下一次接单重新提醒', async () => {
+  const f=fixture(), id=await f.publish();
+  await f.service.acceptMail('rider',id,{requestId:f.req('first-rider')});
+  const order=f.table('mail').get(id);
+  const acceptedAt=order.MAIL_ACCEPT_TIME;
+  order.MAIL_DUE_TIME=Date.now()-60000;
+  const worker=new (f.load('maintenance_service.js'))();
+  await worker.run();
+  await f.service.explainOverdue('rider',id,{requestId:f.req('first-explain'),reason:'前一骑手说明',eta:new Date(Date.now()+9*3600000).toISOString().slice(0,16).replace('T',' ')});
+  await f.service.overduePenalty('admin',id,{requestId:f.req('first-deduct'),deduct:3,reason:'超时较久'});
+  await f.service.releaseMail('rider',id,{requestId:f.req('first-release'),note:'骑手临时有事'});
+  await f.service.acceptMail('rider2',id,{requestId:f.req('second-rider')});
+  const next=f.table('mail').get(id);
+  assert.equal(next.MAIL_OVERDUE_NOTIFIED,false);
+  assert.equal(next.MAIL_OVERDUE_DELIVERY,null);
+  assert.equal(next.MAIL_OVERDUE_PENALTY,null);
+  assert.equal(next.MAIL_OVERDUE_PENALTY_HISTORY[0].acceptedAt,acceptedAt);
+  const reputation=new (f.load('reputation_service.js'))();
+  assert.equal((await reputation.summary('rider')).overdue.points,-3);
+  assert.equal((await reputation.summary('rider2')).overdue.count,0);
+  next.MAIL_DUE_TIME=Date.now()-60000;
+  await worker.run();
+  assert.equal([...f.table('notification').values()].filter(n=>n.orderId===id&&n.action==='overdue'&&n.userId==='rider2').length,1);
 });

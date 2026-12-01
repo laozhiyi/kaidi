@@ -1,3 +1,4 @@
+const Dialog = require('../../../../../helper/dialog_helper.js');
 const Guide = require('../../../biz/form_guide_biz.js');
 const ProfileBiz = require('../../../biz/profile_biz.js');
 const Address = require('../../../biz/address_biz.js');
@@ -259,7 +260,7 @@ module.exports = {
   },
  bindCampusChange(e) { const campusIndex = Number(e.detail.value); this._campusEdited = true; this.setData({ campusIndex, campus: this.data.campuses[campusIndex] }); },
  bindServiceHelpTap() { require('../../../biz/customer_service_biz.js').openCustomerService(); },
- bindSettlementTap() { wx.showModal({ title: (this.data.config.paymentMode === 'wechat' || this.data.config.paymentMode === 'adapay') ? '微信支付说明' : '结算说明', content: (this.data.config.paymentMode === 'wechat' || this.data.config.paymentMode === 'adapay') ? require('../../../biz/payment_biz.js').PAY_NOTICE : this.data.config.offlineNotice, showCancel: false, confirmText: '我知道了' }); },
+ bindSettlementTap() { Dialog.showModal({ title: (this.data.config.paymentMode === 'wechat' || this.data.config.paymentMode === 'adapay') ? '微信支付说明' : '结算说明', content: (this.data.config.paymentMode === 'wechat' || this.data.config.paymentMode === 'adapay') ? require('../../../biz/payment_biz.js').PAY_NOTICE : this.data.config.offlineNotice, showCancel: false, confirmText: '我知道了' }); },
  _packageRows(previous = this.data.packageItems, types = this.data.packageTypes) {
   const rows = [], old = Array.isArray(previous) ? previous : [], used = new Set();
   for (const type of types) {
@@ -656,7 +657,7 @@ module.exports = {
   },
   _openPackageImageActions(index) {
    if (this.data.submitting) return;
-   wx.showActionSheet({
+   Dialog.showActionSheet({
     itemList: ['查看截图', '更换截图', '删除截图'],
     success: (res) => {
      if (res.tapIndex === 0) this.bindPackagePreviewImage({ currentTarget: { dataset: { index } } });
@@ -708,7 +709,7 @@ module.exports = {
    const index = Number(e.currentTarget.dataset.index);
    const item = this.data.packageItems[index];
    if (!item || !item.images || !item.images.length || this.data.submitting) return;
-   wx.showModal({
+   Dialog.showModal({
     title: '删除截图',
     content: '删除后可以重新上传，或改用取件码。确定删除这张截图吗？',
     confirmText: '删除', confirmColor: '#E34D59',
@@ -846,9 +847,9 @@ module.exports = {
 			this._refreshPendingSubmission();
 			if (result.state === 'committed') {
 				const id = result.result._id || result.result.id;
-				wx.showModal({ title: '上次提交已保存', content: '请查看该订单后再继续，当前填写的内容会保留。', confirmText: '查看订单', cancelText: '留在此页',
+				Dialog.showModal({ title: '上次提交已保存', content: '请查看该订单后再继续，当前填写的内容会保留。', confirmText: '查看订单', cancelText: '留在此页',
 					success: res => { if (res.confirm) wx.navigateTo({ url: pageHelper.fmtURLByPID('/pages/mail/my_detail/mail_my_detail?id=' + encodeURIComponent(id)) }); } });
-			} else wx.showModal({ title: '上次提交未保存', content: '已停止上次未完成的提交，可以继续提交当前内容。', showCancel: false });
+			} else Dialog.showModal({ title: '上次提交未保存', content: '已停止上次未完成的提交，可以继续提交当前内容。', showCancel: false });
 		} catch (e) { Ops.error(e); }
 		finally { this._submitting = false; this.setData({ submitting: false }); }
 	},
@@ -1043,7 +1044,7 @@ module.exports = {
   if (!this.data.editId && !this._valuableAck) {
    if (this._valuableAsking) return;
    this._valuableAsking = true;
-   const agreed = await new Promise(resolve => wx.showModal({
+   const agreed = await new Promise(resolve => Dialog.showModal({
     title: '贵重物品提醒',
     content: '请勿在包裹中夹带现金、首饰、证件、数码产品等贵重物品。你已知晓该提醒，若因贵重物品产生丢失、损坏或纠纷，平台仅协助配合调查，不承担赔付责任。',
     confirmText: '我已知晓', cancelText: '再想想',
@@ -1172,7 +1173,7 @@ module.exports = {
     }
    } else if (this.data.editId && this.data.lockPricing) {
     pageHelper.showSuccToast('订单信息已更新', 1500, () => this._showMailList());
-   } else wx.showModal({title:this.data.editId?'保存成功':'发布成功',content:this.data.config.offlineNotice,showCancel:false,success:()=>this._showMailList()});
+   } else Dialog.showModal({title:this.data.editId?'保存成功':'发布成功',content:this.data.config.offlineNotice,showCancel:false,success:()=>this._showMailList()});
   }catch(e){wx.hideLoading();if(e.formField) Guide.show(this,e.formField,e.message); else Ops.error(e);}finally{this._submitting=false;this.setData({submitting:false});this._refreshPendingSubmission();}
  },
 };

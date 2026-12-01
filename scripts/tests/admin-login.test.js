@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
+const { runWithDialogs } = require('../test-support/dialog-mock.cjs');
 const { fixture, A, B, tenant } = require('../test-support/tenant-services.cjs');
 const password = require('../../cloudfunctions/mcloud/framework/utils/password_util.js');
 const secret = 'local-test-password';
@@ -26,7 +26,7 @@ test('admin login defaults to strict account checks and requires an explicit opt
   const source = fs.readFileSync(path.join(root, 'cloudfunctions/mcloud/config/config.js'), 'utf8');
   for (const [env, expected] of [[{}, false], [{ ADMIN_LOGIN_CREDENTIALS_ONLY: 'false' }, false], [{ ADMIN_LOGIN_CREDENTIALS_ONLY: 'true' }, true]]) {
     const module = { exports: {} };
-    vm.runInNewContext(source, { module, process: { env } });
+    runWithDialogs(source, { module, process: { env } });
     assert.equal(module.exports.ADMIN_LOGIN_CREDENTIALS_ONLY, expected);
   }
 });
@@ -161,7 +161,7 @@ function client(response) {
   const calls = [], navigation = [], toasts = [];
   let cached;
   const module = { exports: {} };
-  vm.runInNewContext(fs.readFileSync(path.join(root, 'miniprogram/comm/biz/admin_biz.js'), 'utf8'), {
+  runWithDialogs(fs.readFileSync(path.join(root, 'miniprogram/comm/biz/admin_biz.js'), 'utf8'), {
     module, console: { log() {} }, wx: { showToast: value => toasts.push(value), reLaunch: value => navigation.push(value) },
     require(name) {
       if (name.endsWith('/base_biz.js')) return class {};

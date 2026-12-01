@@ -37,3 +37,4 @@
     <view class="ac-footnote">待办可能重叠，例如同一订单同时异常、超时。<view>更新于 {{overview.updatedText}}</view></view>
   </block>
 </view>
+<app-dialog id="app-dialog" />

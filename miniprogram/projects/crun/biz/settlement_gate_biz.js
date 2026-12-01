@@ -1,3 +1,4 @@
+const Dialog = require('../../../helper/dialog_helper.js');
 const Ops = require('./operations_biz.js');
 const Passport = require('../../../comm/biz/passport_biz.js');
 const Agreements = require('../public/agreements.js');
@@ -37,7 +38,7 @@ async function ensureSettlement(order) {
 		Ops.error({code:1600,msg:'请到跑腿结算页阅读并确认新版骑手协议'});
 		return false;
 	}
-	const confirmed = await new Promise(resolve => wx.showModal({
+	const confirmed = await new Promise(resolve => Dialog.showModal({
 		title: '请先绑定银行卡',
 		content: '接单前需要先开通跑腿结算并绑定本人银行卡，订单完成后的报酬会结算到这张卡。',
 		showCancel: true, confirmText: '去绑定', cancelText: '暂不处理',

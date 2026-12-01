@@ -2,13 +2,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const vm = require('node:vm');
+const { runWithDialogs } = require('../test-support/dialog-mock.cjs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '../..');
 function settlement(reply = async () => {throw new Error('结算服务暂不可用');}) {
  let definition;
  const modals = [];
- vm.runInNewContext(fs.readFileSync(path.join(root, 'miniprogram/projects/crun/pages/my/settlement/settlement.js'), 'utf8'), {
+ runWithDialogs(fs.readFileSync(path.join(root, 'miniprogram/projects/crun/pages/my/settlement/settlement.js'), 'utf8'), {
   Page: page => { definition = page; },
   require: name => name.includes('form_guide_biz') ? require('../test-support/miniprogram-module.cjs').runMiniProgram(path.join(root,'miniprogram/projects/crun/biz/form_guide_biz.js'),{wx:{}}) : name.includes('operations_biz') ? {get:reply} : name.includes('agreements') ? require('../../miniprogram/projects/crun/public/agreements.js') : {initPage() {}},
   wx: { showModal: options => modals.push(options), navigateTo: options => modals.push({navigation:options.url}) }
@@ -134,7 +134,7 @@ function settlementEntry(reply = async () => ({opened:false})) {
  let page;
  const navigations=[],modals=[],toasts=[],calls=[];
  const context={sessionToken:'session-A',scope:'campus-A'};
- vm.runInNewContext(fs.readFileSync(path.join(root,'miniprogram/projects/crun/pages/my/index/my_index.js'),'utf8'),{
+ runWithDialogs(fs.readFileSync(path.join(root,'miniprogram/projects/crun/pages/my/index/my_index.js'),'utf8'),{
   Page:value=>{page=value;},
   require:name=>{
    if(name.includes('passport_biz'))return {loginMustCancelWin:async()=>true,getToken:()=>({sessionToken:context.sessionToken})};

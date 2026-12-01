@@ -30,6 +30,7 @@ function audit() {
     for (const ext of ['js', 'json', 'wxml', 'wxss']) {
       assert.ok(fs.existsSync(path.join(mini, route + '.' + ext)), '页面文件缺失：' + route + '.' + ext);
     }
+    assert.match(read(path.join(mini, route + '.wxml')), /<app-dialog\s+id="app-dialog"\s*\/>/, route + ' 缺少自定义弹窗容器');
   }
   for (const tab of app.tabBar.list) assert.ok(registered.has(tab.pagePath), '未注册的 tabBar：' + tab.pagePath);
   const files = walk(mini);
@@ -275,9 +276,41 @@ function smokeRender(code) {
     assert.ok(box.attr.style.includes('margin-top:' + top + 'rpx'), '列表应保留搜索栏占位');
     assert.equal(elements.filter(node => node.tag === 'wx-slot' && !node.attr.name).length, 1, '列表内容必须只有一个默认插槽');
   }
-  console.log('WXML 渲染冒烟检查通过：' + (scenarios.length + receiptCases.length + mailCases.length + packageCases.length + reputationCases.length + adminCases.length + notificationCases.length + loginCases.length + listCases.length) + ' 个页面状态（含微信授权、强制补全资料、收货入口、公告未读、后台表单与隐私检查）。');
+  const renderDialog = context.$gwx('./cmpts/public/dialog/dialog_cmpt.wxml');
+  const profileRows = [
+    ['昵称', '测试同学'], ['联系电话', '13800138000'], ['性别', '女'], ['学院', '计算机科学与工程学院'],
+    ['专业', '软件工程'], ['学号', '012345678901'], ['所在校区', '雁山校区']
+  ].map(([label, value]) => ({ label, value }));
+  const dialogCases = [
+    [null, [], []],
+    [{ id: 1, kind: 'modal', showCancel: true, cancelText: '返回修改', confirmText: '确认保存',
+      title: '核对个人资料', profileSummary: true, rows: profileRows },
+    ['返回修改', '确认保存'], ['核对个人资料', ...profileRows.flatMap(row => [row.label, row.value])]],
+    [{ id: 2, kind: 'sheet', cancelText: '取消', itemList: ['修改订单信息', '释放订单（重新上架）', '取消订单', '意见反馈'] },
+    ['修改订单信息', '释放订单（重新上架）', '取消订单', '意见反馈', '取消'], []]
+  ];
+  for (const [dialog, expectedButtons, expectedText] of dialogCases) {
+    const tree = renderDialog({ dialog }, {}, {});
+    assert.deepEqual(Array.from(buttons(tree), nodeText), expectedButtons);
+    for (const value of expectedText) assert.ok(JSON.stringify(tree).includes(value), '自定义弹窗缺少：' + value);
+    if (dialog?.profileSummary) {
+      assert.ok(nodes(tree).some(node => hasClass(node, 'dialog-profile')));
+      assert.ok(!nodes(tree).some(node => node.tag === 'wx-scroll-view'), '资料确认卡应一次展开所有字段');
+      assert.ok(!/常用地址|常用送达地址|常用联系人|住址/.test(JSON.stringify(tree)));
+    }
+  }
+  console.log('WXML 渲染冒烟检查通过：' + (scenarios.length + receiptCases.length + mailCases.length + packageCases.length + reputationCases.length + adminCases.length + notificationCases.length + loginCases.length + listCases.length + dialogCases.length) + ' 个页面和组件状态（含微信授权、资料确认卡、操作菜单、收货入口、公告未读、后台表单与隐私检查）。');
+}
+function wxssCompilerPath(compiler) {
+  if (fs.existsSync(compiler) || path.basename(compiler) !== 'wcsc.exe' || path.basename(path.dirname(compiler)) !== 'wcsc-exec') return compiler;
+  // Some WeChat DevTools versions ship both executables in wcc-exec.
+  const bundled = path.join(path.dirname(path.dirname(compiler)), 'wcc-exec', 'wcsc.exe');
+  if (!fs.existsSync(bundled)) return compiler;
+  console.log('使用同一套微信开发者工具自带的 WXSS 编译器 ' + bundled);
+  return bundled;
 }
 function compile(compiler, kind, files) {
+  if (kind === 'wxss') compiler = wxssCompilerPath(compiler);
   const extensions = kind === 'wxml' ? /\.(wxml|wxs)$/ : /\.wxss$/;
   const sources = files.filter(f => extensions.test(f)).map(f => './' + slash(path.relative(mini, f)));
   const args = (kind === 'wxml' ? ['-d'] : []).concat(sources);

@@ -13,3 +13,4 @@
   <button class="ac-ghost" bindtap="bindLogout">退出后台登录</button>
   <admin-nav active="settings" />
 </view>
+<app-dialog id="app-dialog" />

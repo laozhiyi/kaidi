@@ -1,3 +1,4 @@
+const Dialog = require('../../../../../helper/dialog_helper.js');
 const pageHelper = require('../../../../../helper/page_helper.js');
 const cloudHelper = require('../../../../../helper/cloud_helper.js');
 const ProjectBiz = require('../../../biz/project_biz.js');
@@ -122,7 +123,7 @@ Page(Object.assign({
   bindUpdateAgreementsTap() { return this._openUserPage('/projects/crun/pages/my/personal/my_personal'); },
   bindAgreementsTap() {
     const titles=['用户服务协议','骑手服务与结算协议','隐私政策','实名与结算信息处理说明'];
-    wx.showActionSheet({itemList:titles,success:r=>{const key=['user','rider','privacy','identity'][r.tapIndex];if(key)wx.navigateTo({url:'/projects/crun/pages/about/agreement/about_agreement?key='+key});}});
+    Dialog.showActionSheet({itemList:titles,success:r=>{const key=['user','rider','privacy','identity'][r.tapIndex];if(key)wx.navigateTo({url:'/projects/crun/pages/about/agreement/about_agreement?key='+key});}});
   },
   bindInviteTap() { return this._openUserPage('/projects/crun/pages/invite/index/invite_index'); },
   async bindSettlementTap() {
@@ -139,7 +140,7 @@ Page(Object.assign({
       if (!isCurrent()) return;
       if (!account || typeof account.opened !== 'boolean') throw new Error('INVALID_SETTLEMENT_STATUS');
       if (!account.opened) {
-        const result = await new Promise(resolve => wx.showModal({
+        const result = await new Promise(resolve => Dialog.showModal({
           title: '申请跑腿结算',
           content: '是否确定申请成为跑腿？',
           confirmText: '确认申请',
@@ -157,7 +158,11 @@ Page(Object.assign({
       if (!this._unloaded && this._visible) pageHelper.showNoneToast('结算状态查询失败，请稍后重试');
     } finally { this._openingSettlement = false; }
   },
-  bindWalletTap() { return this._openUserPage('/projects/crun/pages/my/wallet/wallet'); },
+  bindWalletTap() {
+    const url = '/projects/crun/pages/my/wallet/wallet';
+    if (!PassportBiz.getToken()) return this._openUserPage(url);
+    wx.navigateTo({ url, fail: () => pageHelper.showNoneToast('页面打开失败，请重试') });
+  },
   bindAboutTap() { wx.navigateTo({ url: '/projects/crun/pages/about/index/about_index' }); },
   bindCampusServiceTap() { require('../../../biz/customer_service_biz.js').openCustomerService(); },
   bindMyAcceptTap() {

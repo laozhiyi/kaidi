@@ -14,3 +14,4 @@
   <view wx:if="{{list.length && !hasMore && !loading && !error}}" class="fav-end">已显示全部收藏</view>
 </view>
 <message-popup />
+<app-dialog id="app-dialog" />

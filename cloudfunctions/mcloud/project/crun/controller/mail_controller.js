@@ -10,10 +10,14 @@ class MailController extends Base {
  async _action(method, extra = {}, audit = false) {
   const input=this._input(extra), svc=new MailService();
   if(audit) {
-   const action={pickupMail:'pickup',cancelMail:'cancel',releaseMail:'release',deliverMail:'deliver',updateDeliveryProof:'update_proof',exceptionMail:'exception',proposePrice:'price_propose'}[method];
+   const action={pickupMail:'pickup',buyReceipt:'buy_receipt',cancelMail:'cancel',releaseMail:'release',deliverMail:'deliver',updateDeliveryProof:'update_proof',exceptionMail:'exception',explainOverdue:'overdue_reason',correctPickup:'correct_pickup',proposePrice:'price_propose'}[method];
    const replay=await svc.replayRequest(this._userId,action,input); if(replay)return replay;
    input._sourceFingerprint=store.key(input);
    const oldProof=method === 'updateDeliveryProof' ? await svc.getDeliveryProofForUpdate(this._userId,input.id) : null;
+   if (method === 'deliverMail' && input.mode !== 'face' || oldProof?.location && oldProof.mode !== 'face' || method === 'updateDeliveryProof' && input.building) {
+    const rules = require('../service/order_rules.js');
+    for (const [key,label] of [['building','楼栋'],['floor','楼层'],['landmark','具体参照物']]) input[key]=rules.text(input[key] || '',label,60,true);
+   }
    await this._limitAudit();await check.checkTextMultiClient(input); input.images=await this._checkImages(input.images || [],oldProof && oldProof.images || []);
    if(input.videos!==undefined && input.videos!==null) input.videos=await this._checkVideos(input.videos,oldProof && oldProof.video ? [oldProof.video] : []);
   }
@@ -25,16 +29,19 @@ class MailController extends Base {
  async prepareEarningsAuthorization() {const p=this.validateData({id:'must|id'});return new (require('../service/earnings_authorization_service.js'))().prepare(this._userId,p.id);}
  async confirmEarningsAuthorization() {return new (require('../service/earnings_authorization_service.js'))().confirm(this._userId);}
  async earningsConfirmPackage() {const p=this.validateData({id:'must|id'});return new (require('../service/earnings_service.js'))().confirmPackage(this._userId,p.id);}
+ async reissueEarnings() {const p=this.validateData({id:'must|id',attempt:'must|int|min:1'});return new (require('../service/earnings_service.js'))().reissue(this._userId,p.id,p.attempt);}
  async paymentStatus() {const p=this.validateData({id:'must|id'});return new (require('../service/payment_service.js'))().status(this._userId,p.id);}
  async acceptMail() {return this._action('acceptMail');}
- async pickupMail() {return this._action('pickupMail',{note:'string|max:300',images:'array',videos:'array'},true);}
+ async pickupMail() {return this._action('pickupMail',{note:'string|max:300',goodsPaid:'string|max:8',images:'array',videos:'array'},true);}
+ async buyReceipt() {return this._action('buyReceipt',{goodsPaid:'must|string|max:8',images:'array'},true);}
+ async confirmGoodsPayment() {return this._action('confirmGoodsPayment');}
  async remindReceipt() {return this._action('remindReceipt');}
- async proposePrice() {return this._action('proposePrice',{price:'must|string|max:12',reason:'must|string|max:100'},true);}
- async respondPrice() {return this._action('respondPrice',{decision:'must|string|max:10'});}
+ async proposePrice() {return this._action('proposePrice',{price:'must|string|max:12',reason:'must|string|max:100',images:'array',videos:'array'},true);}
+ async respondPrice() {return this._action('respondPrice',{decision:'must|string|max:10',quote:'must|string|max:10'});}
  async prepareSupplementPayment() {const p=this.validateData({id:'must|id',payNo:'string|max:64'});return new (require('../service/adapay_payment_service.js'))().prepareSupplement(this._userId,p.id,p.payNo||'');}
  async supplementPaymentStatus() {const p=this.validateData({id:'must|id',payNo:'string|max:64'});return new (require('../service/adapay_payment_service.js'))().supplementStatus(this._userId,p.id,p.payNo||'');}
  async releaseMail() {return this._action('releaseMail',{note:'must|string|min:1|max:300'},true);}
- async respondModify() {return this._action('respondModify',{decision:'must|string|max:10'});}
+ async respondModify() {return this._action('respondModify',{decision:'must|string|max:10',application:'must|string|max:100'});}
  async modifyMail() {
   const input=this._input({packages:'array',code:'string|max:500',img:'array',address1:'string|max:100',address2:'string|max:200',addressPhase:'string|max:30',poster:'string|max:30',tel:'string|max:11',tel2:'string|max:100',desc:'string|max:500',riderGender:'string|max:10',upstairs:'bool',formEnd:'string|max:60',releaseEndAt:'string|max:30'});
   const svc=new MailService();
@@ -55,10 +62,12 @@ class MailController extends Base {
  }
  async cancelMail() {return this._action('cancelMail',{note:'string|max:300'},true);}
  async finishMail() {return this._action('finishMail');}
- async deliverMail() {return this._action('deliverMail',{note:'string|max:300',mode:'string|max:10',overdueReason:'string|max:300',images:'array',videos:'array'},true);}
- async explainOverdue() {return this._action('explainOverdue',{reason:'must|string|min:1|max:300'},true);}
- async updateDeliveryProof() {return this._action('updateDeliveryProof',{note:'string|max:300',images:'array',videos:'array'},true);}
+ async deliverMail() {return this._action('deliverMail',{note:'string|max:300',mode:'string|max:10',building:'string|max:60',floor:'string|max:60',landmark:'string|max:60',overdueReason:'string|max:300',images:'array',videos:'array'},true);}
+ async explainOverdue() {return this._action('explainOverdue',{reason:'must|string|min:1|max:300',eta:'must|string|max:16'},true);}
+ async correctPickup() {return this._action('correctPickup',{step:'must|string|max:10',images:'array'},true);}
+ async updateDeliveryProof() {return this._action('updateDeliveryProof',{note:'string|max:300',building:'string|max:60',floor:'string|max:60',landmark:'string|max:60',images:'array',videos:'array'},true);}
  async exceptionMail() {return this._action('exceptionMail',{reason:'must|string|max:30',note:'must|string|max:500',images:'array'},true);}
+ async requestDeliveryLocation() {return this._action('requestDeliveryLocation');}
  async resolveException() {return this._action('resolveExceptionMail',{resolution:'must|string|max:10'});}
  async statusMail() {return new MailService().statusMail();}
  async delMail() {return this._action('delMail');}

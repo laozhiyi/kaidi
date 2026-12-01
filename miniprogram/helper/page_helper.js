@@ -4,6 +4,7 @@
  * Date: 2020-11-14 07:48:00 
  */
 
+const Dialog = require('./dialog_helper.js');
 const helper = require('./helper.js');
 const setting = require('../setting/setting.js');
 const cacheHelper = require('./cache_helper.js');
@@ -402,11 +403,11 @@ function showConfirm(title = '确定要删除吗？', yes, no) {
 			if (res.confirm) yes && yes();
 			else if (res.cancel) no && no();
 		};
-		return wx.showModal(options);
+		return Dialog.showModal(options);
 	}
 
 	return new Promise(resolve => {
-		wx.showModal(Object.assign({}, options, {
+		Dialog.showModal(Object.assign({}, options, {
 			success: res => resolve(!!res.confirm),
 			fail: () => resolve(false),
 		}));
@@ -414,7 +415,7 @@ function showConfirm(title = '确定要删除吗？', yes, no) {
 }
 
 function showModal(content, title = '温馨提示', callback = null, confirmText = null) {
-	return wx.showModal({
+	return Dialog.showModal({
 		title,
 		content: content,
 		confirmText: confirmText || '确定',

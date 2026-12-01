@@ -7,3 +7,4 @@
   </view>
   <view class="ac-card ac-about-service"><view class="ac-entry-main"><view class="ac-row-title">在线客服</view><view class="ac-row-desc">客服身份由后台「客服邀请码」开通，不再单独维护联系人与电话</view></view></view>
 </view>
+<app-dialog id="app-dialog" />

@@ -62,4 +62,12 @@ function complete(mail) {
  return { ...mail, MAIL_OBJ: result };
 }
 
-module.exports = { PHASES, LEGACY_PHASES, phasesOf, phaseOf, resolve, complete };
+function publicArea(value, campus, phases) {
+ const address = withoutCampus(value, campus);
+ const phase = phaseOf(address, '', phases);
+ const detail = phase ? address.slice(phase.length).replace(/^[\s·：:-]+/, '') : address;
+ const building = (detail.match(/^(?:[A-Za-z]?\d{1,3}[A-Za-z]?|[一二三四五六七八九十甲乙丙丁]{1,3})\s*(?:栋|幢|号楼)/) || [])[0];
+ return [phase, building].filter(Boolean).join(' ') || '校区内（接单后查看）';
+}
+
+module.exports = { publicArea, PHASES, LEGACY_PHASES, phasesOf, phaseOf, resolve, complete };

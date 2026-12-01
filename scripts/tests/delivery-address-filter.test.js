@@ -49,7 +49,7 @@ test('the order retains its selected phase after the saved profile changes', asy
   saveAddresses(f, [{ label: '二期', detail: '宿舍101' }], { USER_EDIT_TIME: Date.now() + 60000 });
   for (const mail of [await f.service.viewMail('rider', id), (await f.service.getMailList('rider', { sortType: 'wait' })).list[0]]) {
     assert.equal(mail.MAIL_OBJ.addressPhase, '五期');
-    assert.equal(Address.formatOrderAddress(mail), f.config.campuses[0] + ' · 五期 宿舍101');
+    assert.equal(Address.formatOrderAddress(mail), f.config.campuses[0] + ' · 五期');
   }
 });
 
@@ -76,8 +76,8 @@ test('available-order location filters the delivery phase even when pickup is in
   for (const [phase, id, pickup] of [['五期', deliveryFive, '二期 · 中通'], ['二期', deliveryTwo, '五期 · 邮政']]) {
     const result = await f.service.getMailList('rider', { sortType: 'wait', whereEx: { 'MAIL_OBJ.address2': ['like', phase] } });
     assert.deepEqual(Array.from(result.list, row => row._id), [id]);
-    assert.equal(result.list[0].MAIL_OBJ.address1, pickup);
-    assert.equal(result.list[0].MAIL_OBJ.address2, Address.formatAddress({ label: phase, detail: '3栋201室' }));
+    assert.equal(result.list[0].MAIL_OBJ.address1, pickup.split(' · ')[0]);
+    assert.equal(result.list[0].MAIL_OBJ.address2, phase + ' 3栋');
   }
   const legacy = await f.service.getMailList('rider', { sortType: 'wait', whereEx: { 'MAIL_OBJ.address1': ['like', '五期'] } });
   assert.deepEqual(Array.from(legacy.list, row => row._id), [deliveryFive]);
@@ -190,10 +190,10 @@ test('legacy orders recover the complete address from their own saved form witho
   row.MAIL_FORMS.find(form => form.mark === 'address2').val = '三期 宿舍101';
   saveAddresses(f, [{ label: '五期', detail: '宿舍101' }]);
   const original = structuredClone(row);
-  for (const mail of [await f.service.viewMail('rider', id), await f.service.getMailDetail('poster', id),
-    (await f.service.getMailList('rider', { sortType: 'wait' })).list[0]]) {
-    assert.equal(mail.MAIL_OBJ.address2, '三期 宿舍101');
+  for (const mail of [await f.service.viewMail('rider', id), (await f.service.getMailList('rider', { sortType: 'wait' })).list[0]]) {
+    assert.equal(mail.MAIL_OBJ.address2, '三期');
   }
+  assert.equal((await f.service.getMailDetail('poster', id)).MAIL_OBJ.address2, '三期 宿舍101');
   assert.deepEqual(f.table('mail').get(id), original, 'reading an old order must not rewrite its stored history');
 });
 
@@ -203,7 +203,7 @@ test('legacy detail and rider lists use the saved order address without exposing
     f.table('mail').get(id).MAIL_FORMS.find(form => form.mark === 'address2').val = '五期 宿舍101';
     saveAddresses(f, serialize([{ label: '一期', detail: '另一栋301室', isDefault: true }, { label: '二期', detail: '宿舍101' }]));
     for (const mail of [await f.service.viewMail('rider', id), (await f.service.getMailList('rider', { sortType: 'wait' })).list[0]]) {
-      assert.equal(mail.MAIL_OBJ.address2, '五期 宿舍101');
+      assert.equal(mail.MAIL_OBJ.address2, '五期');
       for (const value of ['USER_FORMS', 'USER_OBJ', '另一栋301室', '小王', '13800000000', '123-456']) assert.ok(!JSON.stringify(mail).includes(value), value);
     }
     await f.service.acceptMail('rider', id, { requestId: f.req('legacy-take') });
@@ -224,7 +224,7 @@ test('an order address is never inferred from the publisher profile, even if the
     [[], { USER_FORMS: [{ mark: 'campus', val: '其他校区' }, { mark: 'addresses', val: [{ label: '一期', detail: '宿舍101' }] }] }]
   ]) {
     const f = fixture(), id = await f.publish(); saveAddresses(f, addresses, extra);
-    assert.equal((await f.service.viewMail('rider', id)).MAIL_OBJ.address2, '宿舍101');
+    assert.equal((await f.service.viewMail('rider', id)).MAIL_OBJ.address2, '校区内（接单后查看）');
   }
 });
 
@@ -241,7 +241,7 @@ test('paginated lists fetch the published address in the order query and remove 
     const result = await f.service.getMailList('other', { sortType: 'wait', page, size: 2 });
     assert.equal(result.list.length, page === 1 ? 2 : 1);
     for (const mail of result.list) {
-      assert.equal(mail.MAIL_OBJ.address2, '四期 64');
+      assert.equal(mail.MAIL_OBJ.address2, '四期');
       assert.equal(mail.MAIL_OBJ.addressPhase, '四期');
       for (const value of ['MAIL_FORMS', '123-456', '小王', '13800000000']) assert.ok(!JSON.stringify(mail).includes(value), value);
     }

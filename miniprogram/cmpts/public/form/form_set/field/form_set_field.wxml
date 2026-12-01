@@ -79,3 +79,4 @@
 	</form>
 
 </view>
+<app-dialog id="app-dialog" />

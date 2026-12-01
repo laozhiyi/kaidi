@@ -44,3 +44,4 @@
   </block>
   <admin-nav active="home" />
 </view>
+<app-dialog id="app-dialog" />

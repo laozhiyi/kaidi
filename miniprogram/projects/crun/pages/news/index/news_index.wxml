@@ -6,3 +6,4 @@
 	<template is="menuTpl" data="{{curMenu:'news_index',returnHome:false}}" />
 </block>
 <message-popup />
+<app-dialog id="app-dialog" />

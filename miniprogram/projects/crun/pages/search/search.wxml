@@ -1,2 +1,3 @@
 <include src="../../../../tpls/project/search_tpl.wxml" />
 <message-popup />
+<app-dialog id="app-dialog" />

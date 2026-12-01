@@ -15,7 +15,7 @@ const paid = {
 };
 
 function harness(state = -1) {
- const rows = { mail:{order:{
+ const rows = { operation_audit:{}, mail:{order:{
   _id:'order', MAIL_USER_ID:'poster', MAIL_ACCEPT_USER_ID:'rider', MAIL_PAYMENT_MODE:'wechat',
   MAIL_PAY_NO:id, MAIL_TOTAL_FEE:600, MAIL_PAY_STATUS:0, MAIL_STATUS:state, MAIL_END_TIME:Date.now()+60000
  }}, payment:{} };
@@ -71,6 +71,53 @@ test('prepay charges the stored amount and signs the checkout package',async()=>
  assert.equal(result.payment.signType,'RSA');
  assert.equal(h.rows.payment[id].state,'pending');
  assert.equal(h.rows.mail.order.MAIL_STATUS,-1);
+});
+
+test('WeChat payout capability is checked before creating a payment',async()=>{
+ const h=harness(),payment=h.load('payment_service');
+ assert.doesNotThrow(()=>payment.constructor.assertWechatEarningsAmount(222222));
+ assert.throws(()=>payment.constructor.assertWechatEarningsAmount(222223),/无法按此金额/);
+ h.rows.mail.order.MAIL_TOTAL_FEE=222223;
+ await assert.rejects(payment.prepare('poster','order'),/无法按此金额/);
+ assert.deepEqual(Object.keys(h.rows.payment),[]);
+});
+
+test('a closed WeChat refund is identified from the original refund number',async()=>{
+ const h=harness(99),payment=h.payment();
+ const seen=[];
+ h.api.request=async(method,url,body)=>{
+  seen.push(method);
+  if(method==='POST')return {status:'PROCESSING'};
+  return {status:seen.length===2?'PROCESSING':'CLOSED',out_refund_no:'refund_'+id,out_trade_no:id,amount:{refund:600,total:600}};
+ };
+ await payment.reconcile(id,paid);
+ assert.equal(h.rows.mail.order.MAIL_REFUND_STATUS,'processing');
+ await payment.reconcile(id);
+ assert.equal(h.rows.mail.order.MAIL_REFUND_STATUS,'failed');
+ assert.equal(h.rows.payment[id].state,'needs_review');
+ await payment.reconcile(id);
+ assert.deepEqual(seen,['POST','GET','GET']);
+});
+
+test('reissuing WeChat earnings requires a verified failed original and creates a single new attempt',async()=>{
+ const h=harness(), earnings=h.earnings(), transferId=await earnings.queue('order');
+ const record=h.rows.payment[transferId], original=record.billNo;
+ Object.assign(record,{status:'FAIL',state:'transfer_done'});
+ h.rows.mail.order.MAIL_EARNINGS_STATUS='failed';
+ let checks=0, status='PROCESSING';
+ h.api.request=async(method,url)=>{
+  assert.equal(method,'GET'); assert.ok(url.endsWith('/'+original)); checks++;
+  return {out_bill_no:original,state:status};
+ };
+ await assert.rejects(earnings.reissue('poster','order',1),/暂无可重办/);
+ await assert.rejects(earnings.reissue('rider','order',1),/未确认原转账失败/);
+ status='FAIL';
+ assert.equal((await earnings.reissue('rider','order',1)).queued,true);
+ assert.equal((await earnings.reissue('rider','order',1)).queued,true);
+ assert.equal(checks,2);
+ assert.equal(h.rows.payment[transferId].attempt,2);
+ assert.notEqual(h.rows.payment[transferId].billNo,original);
+ assert.equal(Object.keys(h.rows.operation_audit).length,1);
 });
 
 test('verified payment publishes once even when notified again',async()=>{

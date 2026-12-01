@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
+const { runWithDialogs } = require('../test-support/dialog-mock.cjs');
 const { notificationStub } = require('../test-support/notification-client-harness.cjs');
 const root = path.resolve(__dirname, '../..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
@@ -23,7 +23,7 @@ function harness(file, get, options = {}) {
     async command(route, params) { calls.push({ route, params }); return get(route, params); },
     error: error => errors.push(error.message), subscribe() {}
   };
-  vm.runInNewContext(read(file), { console, wx, Page: p => { definition = p; }, require(module) {
+  runWithDialogs(read(file), { console, wx, Page: p => { definition = p; }, require(module) {
     if (module.includes('operations_biz')) return ops;
     if (module.includes('notification_biz')) return notificationStub(ops.get);
     if (module.includes('project_biz')) return { initPage() {} };
@@ -85,7 +85,7 @@ test('redesigned page templates bind only existing handlers', () => {
     let page;
     const load = file => {
       const module = { exports: {} };
-      vm.runInNewContext(read(file), { module, Page: p => { page = p; }, require: name => name.endsWith('account_actions.js') ? load(mini + 'my/account_actions.js') : {} });
+      runWithDialogs(read(file), { module, Page: p => { page = p; }, require: name => name.endsWith('account_actions.js') ? load(mini + 'my/account_actions.js') : {} });
       return module.exports;
     };
     load(mini + route + '.js');

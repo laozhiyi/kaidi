@@ -41,6 +41,8 @@ page { background: #f3f6fb; }
 .profile-avatar-button::after, .profile-save::after, .profile-logout::after { border:0; }
 .profile-avatar-button > view:first-child { flex:1; min-width:0; }
 .profile-field-note { margin-top:5rpx; color:#98a6b7; font-size:21rpx; line-height:1.4; }
+.profile-student-id-field { flex-wrap:wrap; }
+.profile-student-id-note { flex-basis:100%; margin:0 0 20rpx; color:#64758b; font-size:24rpx; line-height:1.5; }
 .profile-avatar, .profile-avatar-placeholder { flex-shrink:0; width:74rpx; height:74rpx; border-radius:16rpx; }
 .profile-avatar { background:#edf3fa; }
 .profile-avatar-placeholder { display:flex; align-items:center; justify-content:center; color:#6e97c8; background:#edf5ff; font-size:34rpx; }

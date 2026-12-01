@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { runWithDialogs } = require('../test-support/dialog-mock.cjs');
 const { runMiniProgram } = require('../test-support/miniprogram-module.cjs');
 const { notificationStub } = require('../test-support/notification-client-harness.cjs');
 const AppError = require('../../cloudfunctions/mcloud/framework/core/app_error.js');
@@ -226,7 +227,7 @@ test('public detail retries a failed load and refreshes when returning to a visi
 
 function moduleHarness(file, mocks) {
  const module = { exports: {} };
- vm.runInNewContext(read(file), { module, console: quiet, process: { env: {} }, require(request) {
+ runWithDialogs(read(file), { module, console: quiet, process: { env: {} }, require(request) {
   if (request.endsWith('/tenant_context.js')) return require('../../cloudfunctions/mcloud/framework/tenancy/tenant_context.js');
   if (request === './tenant_service.js') return class { async seed() {} };
   if (!(request in mocks)) throw Error('Unexpected dependency: ' + request);

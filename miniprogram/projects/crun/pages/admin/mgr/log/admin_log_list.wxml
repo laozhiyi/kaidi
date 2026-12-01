@@ -11,3 +11,4 @@
   <include src="../../catalog_footer.wxml" />
   <view wx:if="{{isSuperAdmin}}" class="ac-log-clean"><text class="ac-muted">日志用于查看历史管理操作</text><button class="ac-ghost ac-small ac-text-red" bindtap="bindClearTap" disabled="{{busy || loading}}" loading="{{busy}}">清空日志</button></view>
 </view>
+<app-dialog id="app-dialog" />

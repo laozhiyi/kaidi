@@ -1,3 +1,4 @@
+const Dialog = require('../../../../helper/dialog_helper.js');
 const Notifications = require('../../biz/notification_biz.js');
 const Ops = require('../../biz/operations_biz.js');
 
@@ -34,6 +35,8 @@ Component({
     swiping: false,
     isOverdue: false,
     overdueReason: '',
+    overdueDate: '',
+    overdueTime: '',
     overdueChips: OVERDUE_CHIPS,
     submitting: false
   },
@@ -66,6 +69,7 @@ Component({
           this._swipeAxis = '';
         }
         this.setData({
+          ...(!sameItem ? { overdueDate:'', overdueTime:'' } : {}),
           visible: !!item,
           item,
           category: item ? Notifications.categoryOf(item) : '',
@@ -137,6 +141,8 @@ Component({
     bindOverdueChip(e) {
       if (!this.data.submitting) this.setData({ overdueReason: e.currentTarget.dataset.reason || '' });
     },
+    bindOverdueDate(e) { if (!this.data.submitting) this.setData({ overdueDate:e.detail.value }); },
+    bindOverdueTime(e) { if (!this.data.submitting) this.setData({ overdueTime:e.detail.value }); },
     async bindSubmitOverdue() {
       const item = this.data.item;
       if (!item || !item.orderId || this.data.submitting) return;
@@ -145,9 +151,14 @@ Component({
         wx.showToast({ title: '请先填写超时理由', icon: 'none' });
         return;
       }
+      const { overdueDate, overdueTime } = this.data;
+      if (!overdueDate || !overdueTime) {
+        wx.showToast({ title:'请选择新的预计到达日期和时间', icon:'none' });
+        return;
+      }
       this.setData({ submitting: true });
       try {
-        await Ops.command('mail/overdue_reason', { id: item.orderId, reason });
+        await Ops.command('mail/overdue_reason', { id: item.orderId, reason, eta:overdueDate + ' ' + overdueTime });
         Notifications.dismissPopup(item.key);
         Notifications.markRead(item._id, item.kind || 'notification').catch(() => {});
         this.setData({ submitting: false, overdueReason: '' });
@@ -187,7 +198,7 @@ Component({
       Notifications.dismissPopup(item.key);
       const url = Notifications.messageUrl(item);
       if (!url) {
-        wx.showModal({
+        Dialog.showModal({
           title: item.title || '系统通知',
           content: item.content || '暂无补充内容',
           showCancel: false,

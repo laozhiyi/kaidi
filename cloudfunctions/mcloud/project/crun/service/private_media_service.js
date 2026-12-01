@@ -25,6 +25,10 @@ async function order(dto) {
  const groups = {
   pickup: [...new Set([...(obj.imgUrls || []), ...packages.flatMap(item => Array.isArray(item && item.images) ? item.images : [])])].filter(id => typeof id === 'string' && id.startsWith('cloud://')),
   pickupProof: dto.MAIL_PICKUP_PROOF && dto.MAIL_PICKUP_PROOF.images || [],
+  goodsReceipt: dto.MAIL_GOODS_PURCHASE?.images || [],
+  correctedPickup: (dto.MAIL_PICKUP_PROOF && dto.MAIL_PICKUP_PROOF.corrections || []).flatMap(item => item.images || []),
+  priceProof: dto.MAIL_PRICE_ADJUST && dto.MAIL_PRICE_ADJUST.images || [],
+  priceVideo: dto.MAIL_PRICE_ADJUST && dto.MAIL_PRICE_ADJUST.video ? [dto.MAIL_PRICE_ADJUST.video] : [],
   proof: dto.MAIL_DELIVERY_PROOF && dto.MAIL_DELIVERY_PROOF.images || [],
   exception: dto.MAIL_EXCEPTION && dto.MAIL_EXCEPTION.images || [],
   pickupVideo: dto.MAIL_PICKUP_PROOF && dto.MAIL_PICKUP_PROOF.video ? [dto.MAIL_PICKUP_PROOF.video] : [],

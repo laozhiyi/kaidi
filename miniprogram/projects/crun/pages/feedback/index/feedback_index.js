@@ -1,3 +1,4 @@
+const Dialog = require('../../../../../helper/dialog_helper.js');
 const Ops = require('../../../biz/operations_biz.js');
 const cloudHelper = require('../../../../../helper/cloud_helper.js');
 const pageHelper = require('../../../../../helper/page_helper.js');
@@ -23,6 +24,7 @@ Page({
 		img: [],
 		isSubmit: false, submitHint: '', submitError: '',
 		orderLinked: false, orderTarget: null, orderLoading: false, orderLoaded: false, orderError: '',
+		deliveryOptions: ['其他', '未收到', '送错地址', '物品损坏'], deliveryIndex: 0,
 		orderPickerShow: false, orderBrief: null
 	},
 
@@ -50,6 +52,7 @@ Page({
 			this.setData({
 				orderLinked: true,
 				orderTarget: order.MAIL_FEEDBACK_TARGET || null,
+				canReportDelivery: !!order.mypost && [2,3,9].includes(order.MAIL_STATUS), deliveryIndex: 0,
 				orderLoaded: true,
 				orderBrief: {
 					id: orderId,
@@ -91,7 +94,10 @@ Page({
 	bindClearedOrderTap() {
 		if (this.data.isSubmit || this._submitted) return;
 		this._orderId = '';
-		this.setData({ orderLinked: false, orderTarget: null, orderLoaded: false, orderError: '', orderBrief: null });
+		this.setData({ orderLinked: false, orderTarget: null, orderLoaded: false, orderError: '', orderBrief: null, canReportDelivery: false, deliveryIndex: 0 });
+	},
+	bindDeliveryIssue(e) {
+		if (!this.data.isSubmit) this.setData({ deliveryIndex: Number(e.detail.value) || 0 });
 	},
 
 	// 返回
@@ -195,6 +201,8 @@ Page({
 		if (content.length > 500) {
 			return pageHelper.showModal('内容不能超过500字', '温馨提示');
 		}
+		const deliveryIssue = this.data.canReportDelivery && this.data.deliveryIndex ? this.data.deliveryOptions[this.data.deliveryIndex] : '';
+		if (deliveryIssue === '物品损坏' && img.length < 3) return pageHelper.showModal('请依次上传外包装、面单和损坏部位三类照片', '凭证不完整');
 
 		this.setData({ isSubmit: true, submitError: '', submitHint: img.length ? '正在上传凭证…' : '正在提交申诉…' });
 
@@ -203,7 +211,7 @@ Page({
 			// 上传图片
 			let imgList = [];
 			if (img && img.length) {
-				imgList = await Ops.upload(img);
+				imgList = await Ops.upload(img,this._orderId);
 			}
 
 			let params = {
@@ -215,6 +223,7 @@ Page({
 			};
 
 			params.orderId=this._orderId;
+			if (deliveryIssue) params.deliveryIssue = deliveryIssue;
 			if (this._unloaded) return;
 			this.setData({ submitHint: '正在提交申诉…' });
 			await Ops.command('feedback/insert', params, { retries: 2, onRetry: () => {
@@ -222,7 +231,7 @@ Page({
 			} });
 			this._submitted = true;
 			if (this._unloaded) return;
-			wx.showModal({
+			Dialog.showModal({
 				title: '提交成功',
 				content: '申诉已提交至管理员，可在“我的申诉”查看处理进度和回复',
 				showCancel: false,

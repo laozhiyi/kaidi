@@ -78,6 +78,7 @@ class AdapayPaymentService {
   } finally {await this.patch(p.id,{leaseUntil:0});}
  }
  async prepareSupplement(userId, id, requestedPayNo = '') {
+  const rules = require('./order_rules.js');
   if (!cfg.ready()) throw new AppError('在线支付配置尚未完成，请联系管理员');
   const wx = cloud.getCloud().getWXContext();
   if (wx.APPID !== cfg.wxAppid || wx.OPENID !== userId.split('^^^').pop()) throw new AppError('支付身份不匹配');
@@ -92,20 +93,23 @@ class AdapayPaymentService {
    if (!payNo || payNo !== adjust.payNo || !entry || entry.status !== 'pending' || !Number.isSafeInteger(entry.amount) || entry.amount < 1) {
     throw new AppError('补差价支付单不可用，请刷新订单后重试');
    }
+   const remaining = rules.supplementDeadline(adjust) - Date.now();
+   if (remaining <= 0) throw new AppError('补差价已超时，请刷新订单');
    let row = await store.get(tx, 'payment', payNo);
    if (!row) row = { _pid: 'crun', provider: 'adapay', kind: 'supplement', appid: cfg.appid, prod: cfg.prod, orderId: id, userId, openid: wx.OPENID,
     amount: entry.amount, state: 'pending', createdAt: Date.now(), nextCheckAt: Date.now() + 60000, ...(scope ? { schoolId: scope.schoolId, campusId: scope.campusId } : {}) };
    bound(row);
    if (row.state !== 'pending' || row.leaseUntil > Date.now()) throw new AppError('补差价请求处理中，请稍后核对订单');
    await store.set(tx, 'payment', payNo, { ...row, leaseUntil: Date.now() + 30000 });
-   return { ...row, id: payNo };
+   return { ...row, id: payNo, deadline: rules.supplementDeadline(adjust) };
   });
   try {
    let data = await this.query(p.id, p);
    if (data?.status === 'succeeded') { await this.reconcile(p.id); throw new AppError('补差价付款已确认，请刷新订单'); }
    if (!data) {
-    const remain = 30 * 60000;
-    const d = new Date(Date.now() + remain);
+    const remain = p.deadline - Date.now();
+    if (remain <= 0) throw new AppError('补差价已超时，请刷新订单');
+    const d = new Date(p.deadline);
     const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(d);
     const date = Object.fromEntries(parts.map(x => [x.type, x.value]));
     data = await api.request('POST', '/v1/payments', { order_no: p.id, pay_channel: 'wx_lite', pay_mode: 'delay',
@@ -115,6 +119,7 @@ class AdapayPaymentService {
     check(p, data, p.id);
     await this.patch(p.id, { providerId: data.id, checkout: checkout(data), checkoutExpiresAt: Date.now() + remain });
    }
+   if (Date.now() >= p.deadline) throw new AppError('补差价已超时，请刷新订单');
    return { id, payNo: p.id, payment: p.checkout && p.checkoutExpiresAt > Date.now() ? p.checkout : checkout(data) };
   } finally { await this.patch(p.id, { leaseUntil: 0 }); }
  }
@@ -122,7 +127,7 @@ class AdapayPaymentService {
   const order = await new (require('./payment_service.js'))().owned(userId, id);
   const adjust = order.MAIL_PRICE_ADJUST || {};
   const payNo = requestedPayNo || adjust.payNo || '';
-  if (order.MAIL_PAYMENT_MODE === 'adapay' && payNo) await this.reconcile(payNo);
+  if (order.MAIL_PAYMENT_MODE === 'adapay' && findSupplement(order, payNo)) await this.reconcile(payNo);
   const row = await new (require('./payment_service.js'))().owned(userId, id);
   const currentAdjust = row.MAIL_PRICE_ADJUST || {};
   const entry = payNo ? findSupplement(row, payNo) : null;
@@ -155,7 +160,13 @@ class AdapayPaymentService {
    if(!data) {
     if (isSupplement(p)) {
      const activeAdjust = o.MAIL_STATUS === 1 && o.MAIL_PRICE_ADJUST && o.MAIL_PRICE_ADJUST.status === 'awaiting_payment' && o.MAIL_PRICE_ADJUST.payNo === id;
-     if (!activeAdjust) await this.patch(id, { state: 'closed', nextCheckAt: 0 });
+     if (!activeAdjust) await store.transaction(async tx => {
+      const current = await store.get(tx,'payment',id);
+      // A cash desk creation may still complete after this query. Keep it reconcilable until its lease ends.
+      if (current?.state === 'pending' && !current.providerId && !(current.leaseUntil > Date.now())) {
+       await store.set(tx,'payment',id,{...current,state:'closed',nextCheckAt:0});
+      }
+     });
     }
     return;
    }
@@ -186,12 +197,14 @@ class AdapayPaymentService {
     if(!paymentMatchesOrder(order, current, id))throw new Error('ADAPAY_ORDER_MISMATCH');
     if (isSupplement(current)) {
      const now = Date.now();
+     const svc = new (require('./mail_service.js'))(); svc.getProjectId = () => 'crun';
+     order._id = p.orderId;
+     await svc.expireSupplement(tx, order, now);
      const activeAdjust = order.MAIL_STATUS === 1 && order.MAIL_PRICE_ADJUST && order.MAIL_PRICE_ADJUST.status === 'awaiting_payment' && order.MAIL_PRICE_ADJUST.payNo === id;
      const baseFee = primaryAmount(order);
      const list = (Array.isArray(order.MAIL_SUPPLEMENT_PAYMENTS) ? order.MAIL_SUPPLEMENT_PAYMENTS : []).map(x =>
-      x && x.payNo === id ? { ...x, status: activeAdjust ? 'paid' : 'refund_pending', providerId: data.id, paidAt: now } : x
+      x && x.payNo === id ? { ...x, status: activeAdjust ? 'paid' : 'refund_pending', refundOnly: !activeAdjust, providerId: data.id, paidAt: now } : x
      );
-     order._id = p.orderId;
      order.MAIL_BASE_FEE = baseFee;
      order.MAIL_SUPPLEMENT_PAYMENTS = list;
      if (activeAdjust) {
@@ -199,16 +212,16 @@ class AdapayPaymentService {
       order.MAIL_TOTAL_FEE = baseFee + paidSup;
       order.MAIL_OBJ = { ...(order.MAIL_OBJ || {}), price: order.MAIL_TOTAL_FEE / 100 };
       order.MAIL_PRICE_ADJUST = { ...order.MAIL_PRICE_ADJUST, status: 'agreed', paidAt: now };
-      const svc = new (require('./mail_service.js'))(); svc.getProjectId = () => 'crun';
       await svc._record(tx, order, { userId: p.userId }, 'price_paid', store.key('price_paid', id), '发布人已完成补差价 ¥' + (p.amount / 100).toFixed(2), '', '', {
        recipients: [order.MAIL_ACCEPT_USER_ID].filter(Boolean),
        title: '发布人已完成补差价',
        content: '本单合计费用已更新为 ¥' + (order.MAIL_TOTAL_FEE / 100).toFixed(2) + '，请按约取件'
       });
      } else {
+      if (order.MAIL_STATUS === 99 && !['failed','needs_review'].includes(order.MAIL_REFUND_STATUS)) order.MAIL_REFUND_STATUS = 'pending';
       await store.set(tx, 'mail', p.orderId, order);
      }
-     await store.set(tx, 'payment', id, { ...current, state: 'paid', ...(activeAdjust ? {} : { refundOnly: true }), providerId: data.id, nextCheckAt: Date.now() + 60000 });
+     await store.set(tx, 'payment', id, { ...current, state: 'paid', ...(activeAdjust ? {} : { refundOnly: true, refundDueAt:now }), providerId: data.id, nextCheckAt: Date.now() + 60000 });
      return;
     }
     Object.assign(order,{_id:p.orderId,MAIL_PAY_STATUS:1,MAIL_PAY_TIME:Date.now(),MAIL_TRANSACTION_ID:data.id,MAIL_EARNINGS_STATUS:'pending'});
@@ -221,7 +234,7 @@ class AdapayPaymentService {
      if(order.MAIL_STATUS===99)order.MAIL_REFUND_STATUS='pending';
      await store.set(tx,'mail',p.orderId,order);
     }
-    await store.set(tx,'payment',id,{...current,state:'paid',providerId:data.id,nextCheckAt:Date.now()+60000});
+    await store.set(tx,'payment',id,{...current,state:'paid',providerId:data.id,nextCheckAt:Date.now()+60000,...(order.MAIL_STATUS===99?{refundDueAt:Date.now()}:{})});
    });
   }
   p=await store.get(store.database(),'payment',id);o=await store.get(store.database(),'mail',p.orderId);
@@ -235,7 +248,8 @@ class AdapayPaymentService {
    const row=await store.get(tx,'payment',id), o=row&&await store.get(tx,'mail',row.orderId);
    if(!row||row.state!=='paid'||row.operationLease>Date.now())return null;
    bound(row);
-   if(!paymentMatchesOrder(o, row, id)||o.MAIL_PAY_STATUS!==1||
+   const lateRefund = kind==='refund' && row.refundOnly===true && o?.MAIL_STATUS===99 && o.MAIL_PAY_STATUS===2;
+   if(!paymentMatchesOrder(o, row, id)||o.MAIL_PAY_STATUS!==1&&!lateRefund||
      (kind==='refund' ? !(o.MAIL_STATUS===99 || row.refundOnly===true) : (o.MAIL_STATUS!==9 || o.MAIL_REFUND_STATUS || row.refundOnly===true)))throw new Error('ADAPAY_OPERATION_NOT_ALLOWED');
    if(row.operation&&row.operation!==kind)throw new Error('ADAPAY_OPERATION_CONFLICT');
    const account=kind==='split'?await accounts().requireReady(o.MAIL_ACCEPT_USER_ID,tx):null;
@@ -262,7 +276,7 @@ class AdapayPaymentService {
    if(result) {
     queriedId = result.id;
     if (typeof queriedId !== 'string' || !/^[A-Za-z0-9_]{1,64}$/.test(queriedId)) throw new Error('ADAPAY_OPERATION_MISMATCH');
-    result=await api.request('GET','/v1/payments/'+name+'/'+queriedId,{[kind==='refund'?'reverse_id':'payment_confirm_id']:queriedId});
+    result=await api.request('GET','/v1/payments/'+name+'/'+queriedId,{[kind==='refund'?'reverse_id':'payment_confirm_id']:queriedId},{allowFailedOperation:true});
    }
    else {
     result=await api.request('POST','/v1/payments/'+name,{payment_id:p.providerId,order_no:p.operationNo,notify_url:cfg.notifyUrl,
@@ -281,7 +295,7 @@ class AdapayPaymentService {
       result.app_id!==undefined && result.app_id!==cfg.appid ||
       result.prod_mode!==undefined && String(result.prod_mode)!==String(cfg.prod) ||
       api.cents(result[kind==='refund'?'reverse_amt':'confirm_amt'])!==p.amount)throw new Error('ADAPAY_OPERATION_MISMATCH');
-   if(kind==='split') {
+   if(kind==='split' && result.status==='succeeded') {
     const d=result.div_members;
     if(!Array.isArray(d)||d.length!==2||!d.some(x=>x.member_id===p.memberId&&api.cents(x.amount)===p.riderAmount)||
        !d.some(x=>x.member_id==='0'&&api.cents(x.amount)===p.amount-p.riderAmount))throw new Error('ADAPAY_SPLIT_MISMATCH');
@@ -294,31 +308,41 @@ class AdapayPaymentService {
      const targetState = kind==='refund'?'refunded':'complete';
      await store.set(tx,'payment',id,{...row,state:targetState,operationId:result.id,nextCheckAt:0});
      const nextOrder = { ...o };
+     if (kind==='refund' && !isSupplement(row)) nextOrder.MAIL_PRIMARY_REFUND_STATUS='success';
      if (isSupplement(row) && Array.isArray(nextOrder.MAIL_SUPPLEMENT_PAYMENTS)) {
       nextOrder.MAIL_SUPPLEMENT_PAYMENTS = nextOrder.MAIL_SUPPLEMENT_PAYMENTS.map(x =>
        x && x.payNo === id ? { ...x, status: kind === 'refund' ? 'refunded' : 'settled' } : x
       );
      }
-     const paymentIds = [nextOrder.MAIL_PAY_NO, ...(Array.isArray(nextOrder.MAIL_SUPPLEMENT_PAYMENTS) ? nextOrder.MAIL_SUPPLEMENT_PAYMENTS.filter(x => x && !['closed', 'pending'].includes(x.status)).map(x => x.payNo) : [])].filter(Boolean);
+     const supplements = (nextOrder.MAIL_SUPPLEMENT_PAYMENTS || []).filter(x => x && !['closed', 'pending'].includes(x.status));
+     const paymentIds = [nextOrder.MAIL_PAY_NO, ...supplements.map(x => x.payNo)].filter(Boolean);
      const settledStates = [];
      for (const pid of paymentIds) {
-      if (pid === id) settledStates.push(targetState);
-      else {
-       const peer = await store.get(tx, 'payment', pid);
-       settledStates.push(peer ? peer.state : '');
-      }
+      const peer = pid === id ? {...row,state:targetState} : await store.get(tx, 'payment', pid);
+      if (nextOrder.MAIL_STATUS === 9 && (peer?.refundOnly || supplements.some(item => item.payNo === pid && item.refundOnly))) continue;
+      settledStates.push(peer ? peer.state : '');
      }
      if (kind === 'refund' && nextOrder.MAIL_STATUS === 99 && settledStates.length && settledStates.every(s => s === 'refunded')) {
       nextOrder.MAIL_PAY_STATUS = 2;
       nextOrder.MAIL_REFUND_STATUS = 'success';
      }
-     if (kind === 'split' && settledStates.length && settledStates.every(s => s === 'complete')) {
+     if (nextOrder.MAIL_STATUS === 9 && settledStates.length && settledStates.every(s => s === 'complete')) {
       nextOrder.MAIL_EARNINGS_STATUS = 'settled';
      }
      await store.set(tx,'mail',p.orderId,nextOrder);
     });
    } else if(result.status==='failed') {
-    await this.patch(id,{state:'needs_review',nextCheckAt:0});
+    await store.transaction(async tx=>{
+     const row=await store.get(tx,'payment',id),order=await store.get(tx,'mail',p.orderId);
+     if (!row || row.state!=='paid' || row.operationNo!==p.operationNo || !order) return;
+     await store.set(tx,'payment',id,{...row,state:'needs_review',nextCheckAt:0});
+     if (kind==='refund') {
+      if(order.MAIL_STATUS===99) order.MAIL_REFUND_STATUS='failed';
+      if(isSupplement(row)) order.MAIL_SUPPLEMENT_PAYMENTS=(order.MAIL_SUPPLEMENT_PAYMENTS||[]).map(item=>item?.payNo===id?{...item,status:'refund_failed'}:item);
+      else order.MAIL_PRIMARY_REFUND_STATUS='failed';
+     } else order.MAIL_EARNINGS_STATUS='failed';
+     await store.set(tx,'mail',p.orderId,order);
+    });
    }
   } finally {await this.patch(id,{operationLease:0});}
  }
@@ -331,7 +355,14 @@ class AdapayPaymentService {
     let row=await store.get(store.database(),'payment',data.order_no),id=data.order_no;
     if(row?.kind==='adapay_pointer'){id=row.paymentNo;row=await store.get(store.database(),'payment',id);}
     if(!row||row.provider!=='adapay')throw new Error('ADAPAY_PAYMENT_NOT_FOUND');
-    await tenant.run({schoolId:row.schoolId,campusId:row.campusId},()=>this.patch(id,{nextCheckAt:Date.now()}));
+    await tenant.run({schoolId:row.schoolId,campusId:row.campusId},()=>store.transaction(async tx=>{
+     const current=await store.get(tx,'payment',id);
+     if(!current || current.provider!=='adapay') return;
+     // A late signed receipt can wake a closed supplement, but only a fresh
+     // payment query may confirm the amount and enqueue an actual refund.
+     const lateSupplement=isSupplement(current) && current.state==='closed' && id===data.order_no && data.status==='succeeded';
+     await store.set(tx,'payment',id,{...current,nextCheckAt:Date.now(),...(lateSupplement?{state:'pending'}:{})});
+    }));
    });
    return {statusCode:200,body:'success'};
   }catch(_){return {statusCode:400,body:''};}

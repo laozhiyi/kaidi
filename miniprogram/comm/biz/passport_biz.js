@@ -4,6 +4,7 @@
  * Date: 2020-11-14 07:48:00 
  */
 
+const Dialog = require('../../helper/dialog_helper.js');
 const BaseBiz = require('./base_biz.js');
 const cacheHelper = require('../../helper/cache_helper.js');
 const cloudHelper = require('../../helper/cloud_helper.js');
@@ -154,7 +155,7 @@ class PassportBiz extends BaseBiz {
 		else if (status == 8) content = '您的注册审核未通过，暂时无法使用此功能；请在个人中心修改资料，再次提交审核！';
 		else if (status == 9) content = '您的账号已经禁用, 无法使用此功能！';
 		if (method == 'cancel') {
-			wx.showModal({
+			Dialog.showModal({
 				title: '温馨提示',
 				content,
 				confirmText: '取消',
@@ -162,7 +163,7 @@ class PassportBiz extends BaseBiz {
 			});
 		}
 		else if (method == 'back') {
-			wx.showModal({
+			Dialog.showModal({
 				title: '温馨提示',
 				content,
 				confirmText: '返回',
@@ -200,7 +201,7 @@ class PassportBiz extends BaseBiz {
    if (version === sessionVersion && err && err.code && err.code !== 500 && !err.staleScope) PassportBiz.clearToken();
    if (that && !that._unloaded) that.setData({ isLogin: PassportBiz.isLogin() });
    if (mustLogin && currentRequest && !(err && (err.staleScope || err.staleSession)) && (!that || !that._unloaded && that._visible !== false)) {
-    wx.showModal({ title: '登录检查未完成', content: err && (err.msg || err.message) || '暂时无法核验登录状态，请检查网络后重试', showCancel: false });
+    Dialog.showModal({ title: '登录检查未完成', content: err && (err.msg || err.message) || '暂时无法核验登录状态，请检查网络后重试', showCancel: false });
    }
    return false;
   }
@@ -219,7 +220,7 @@ class PassportBiz extends BaseBiz {
   }
   const completing = !!(token && (token.profilePhoneRequired || token.phoneVerified || token.allowManualRegistration));
   const accepting = options.action === 'accept' && !token;
-  wx.showModal({
+  Dialog.showModal({
    title: completing ? '完善联系资料' : accepting ? '登录后接单' : '微信登录',
    content: completing ? '发布或接单前，请先完善联系资料。' : accepting ? '接单需要先登录。登录完成后将返回当前页面，请核对订单后再次点击接单。' : '请先使用微信登录。',
    confirmText: completing ? '完善资料' : '去登录', cancelText: method === 'back' ? '返回' : accepting ? '暂不登录' : '取消',

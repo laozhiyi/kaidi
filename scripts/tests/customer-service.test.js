@@ -494,6 +494,11 @@ test('closed customer service entries open feedback and are labelled 意见反�
 		assert.match(read(file), /bindtap="(?:bindService|bindServiceHelpTap)">(?:<text class="icon-service"><\/text><text>)?\{\{serviceOpen \? '[^']+' : '(?:意见反馈|反馈)'\}\}/, file);
 	}
 	assert.match(read('pages/my/index/my_index.wxml'), /wx:if="\{\{serviceOpen\}\}" class="my-grid-item" bindtap="bindCampusServiceTap"/);
+	const detail = read('pages/mail/tpl/mail_detail_tpl.wxml');
+	assert.match(detail, /本单已取消[^']*「反馈」/);
+	for (const file of ['pages/mail/tpl/mail_detail_tpl.wxml', 'pages/mail/my_detail/mail_my_detail.js', 'pages/feedback/index/feedback_index.wxml', 'biz/mail_ui_biz.js']) {
+		assert.doesNotMatch(read(file), /联系客服|客服入口|客服或反馈|客服核[对验查]/, file);
+	}
 
 	const run = orderId => {
 		const toasts = [], navigation = [], sandbox = { module: { exports: {} }, wx: { showToast: data => toasts.push(data), navigateTo: data => navigation.push(data) } };

@@ -1,4 +1,5 @@
 'use strict';
+const { mockDialogs } = require('./dialog-mock.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -38,6 +39,7 @@ function controller(f, metrics) {
 function client(userId, invoke, metrics) {
  const storage = new Map(), module = { exports: {} };
  clientFactory(name => {
+  if (name.endsWith('/dialog_helper.js')) return mockDialogs();
   if (name.endsWith('/cloud_helper.js')) return { callCloudSumbit: invoke };
   if (name.endsWith('/passport_biz.js')) return { getUserId: () => userId };
   if (name.endsWith('/admin_biz.js')) return { getAdminToken: () => null };

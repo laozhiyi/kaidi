@@ -11,12 +11,12 @@ test('账号状态调整写入消息中心，处理说明原文带给用户', as
   f.user('pending', { USER_STATUS: 0 });
   f.user('rider', { USER_STATUS: 1 });
   const users = new (f.load('admin/admin_user_service.js'))();
-  await users.statusUser('pending', 8, '学生证照片不清晰，请重新上传');
+  await users.statusUser('pending', 8, '学号填写有误，请核对后重新提交');
   const messages = [...f.table('notification').values()].filter(row => row.userId === 'pending');
   assert.equal(messages.length, 1);
   assert.equal(messages[0].review, true);
   assert.equal(messages[0].title, '审核未通过');
-  assert.match(messages[0].content, /学生证照片不清晰，请重新上传/);
+  assert.match(messages[0].content, /学号填写有误，请核对后重新提交/);
   assert.equal(messages[0].read, false);
   // 通知只写给被调整的账号本人。
   assert.equal([...f.table('notification').values()].filter(row => row.userId === 'rider').length, 0);
@@ -42,7 +42,7 @@ test('停用账号可以重新填写资料提交，提交后回到待审核等�
   const passport = new (f.load('passport_service.js'))();
   const forms = [
     { mark: 'sex', val: '男' }, { mark: 'college', val: '计算机学院' }, { mark: 'sub', val: '软件工程' },
-    { mark: 'studentId', val: '20240001' }, { mark: 'studentCard', val: ['cloud://test/student-card.png'] },
+    { mark: 'studentId', val: '202400000001' },
     { mark: 'disclaimer', val: true }, { mark: 'campus', val: '育才校区' },
   ];
   const input = { name: '同学', mobile: '13912345678', pic: 'cloud://fixture/avatar', forms,
@@ -57,13 +57,13 @@ test('停用账号可以重新填写资料提交，提交后回到待审核等�
   await assert.rejects(passport.register('blocked-again', input), /停用/);
 });
 
-test('普通账号不上传学生证也能完成注册并默认审核通过', async () => {
+test('普通账号提交完整资料后完成注册并默认审核通过', async () => {
   const f = fixture();
   const passport = new (f.load('passport_service.js'))();
   await passport.wechatIdentityLogin('newcomer');
   const forms = [
     { mark: 'sex', val: '女' }, { mark: 'college', val: '计算机学院' }, { mark: 'sub', val: '软件工程' },
-    { mark: 'studentId', val: '20240002' },
+    { mark: 'studentId', val: '202400000002' },
     { mark: 'disclaimer', val: true }, { mark: 'campus', val: '育才校区' },
   ];
   const result = await passport.register('newcomer', { name: '同学', mobile: '13987654321', pic: 'cloud://fixture/avatar', forms,

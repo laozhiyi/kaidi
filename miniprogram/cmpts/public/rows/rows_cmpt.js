@@ -1,3 +1,4 @@
+const Dialog = require('../../../helper/dialog_helper.js');
 
 const pageHelper = require('../../../helper/page_helper.js');
 const dataHelper = require('../../../helper/data_helper.js');
@@ -253,7 +254,7 @@ Component({
 			}
 
 			if (this.data.list[idx].pic) {
-				wx.showActionSheet({
+				Dialog.showActionSheet({
 					itemList: ['更换' + this.data.picName, '删除' + this.data.picName],
 					success: async res => {
 						switch (res.tapIndex) {

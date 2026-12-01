@@ -1,7 +1,7 @@
 'use strict';
 /**
- * 后台用户数据权限：客服只能核对身份与审核状态，拿不到学号、学生证、
- * openid 与注册资料；管理员及以上保持完整内容。列表排序只允许白名单字段。
+ * 后台用户数据权限：客服只能核对身份与审核状态，仅在待审核详情中看到学号；
+ * openid 和其余注册资料对客服隐藏。列表排序只允许白名单字段。
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -22,7 +22,7 @@ function setup() {
     ]
   });
   f.table('user').get('u1').USER_OBJ = { memo: '私有备注' };
-  // u2 处于待审核：客服这时可以只读核对学号与学生证。
+  // u2 处于待审核：客服这时可以只读核对学号。
   f.user('u2', {
     USER_NAME: '李四', USER_MOBILE: '13900005678', USER_PIC: 'cloud://avatar2', USER_STATUS: 0, USER_ADD_TIME: 1700000001000,
     USER_FORMS: [
@@ -31,7 +31,7 @@ function setup() {
       { mark: 'campus', val: '育才校区' }
     ]
   });
-  f.table('user').get('u2').USER_OBJ = { memo: '待审备注' };
+  f.table('user').get('u2').USER_OBJ = { memo: '待审备注', studentCard: ['cloud://card2.jpg'] };
   return { f, svc: new (f.load('admin/admin_user_service.js'))() };
 }
 
@@ -48,7 +48,7 @@ test('customer service list and detail only expose the masked whitelist', async 
 
   const detail = await svc.getUser({ userId: 'u1' }, { service: true, audit: true });
   assert.equal(detail.USER_MOBILE, '138****1234');
-  assert.equal(detail.USER_AUDIT, undefined, '已通过审核的用户不返回学号与学生证');
+  assert.equal(detail.USER_AUDIT, undefined, '已通过审核的用户不返回学号');
   assert.equal(detail.USER_CAMPUS, '育才校区');
   assert.equal(detail.USER_FORMS, undefined);
   assert.equal(detail.USER_MINI_OPENID, undefined);
@@ -62,7 +62,7 @@ test('customer service list and detail only expose the masked whitelist', async 
 
 test('accounts without submitted registration data are listed as incomplete, not pending', async () => {
   const { f, svc } = setup();
-  // 只点过微信登录：状态同样是 0，但没提交资料与学生证。
+  // 只点过微信登录：状态同样是 0，但没提交资料。
   f.user('u3', { USER_NAME: '', USER_PIC: '', USER_MOBILE: '', USER_STATUS: 0, USER_PROFILE_COMPLETE: false, USER_FORMS: [], USER_ADD_TIME: 1700000002000 });
   const ids = result => result.list.map(item => item._id).sort();
   for (const options of [{}, { service: true }]) {
@@ -75,17 +75,17 @@ test('accounts without submitted registration data are listed as incomplete, not
   assert.equal(all.list.find(item => item._id === 'u2').USER_PROFILE_DONE, true);
   const detail = await svc.getUser({ userId: 'u3' }, { service: true, audit: true });
   assert.equal(detail.USER_PROFILE_DONE, false);
-  assert.equal(detail.USER_AUDIT, undefined, '未提交资料的账号没有可审核的学号与学生证');
+  assert.equal(detail.USER_AUDIT, undefined, '未提交资料的账号没有可审核的学号');
   await assert.rejects(svc.statusUser('u3', 1, ''), /还没有提交注册资料/);
 });
 
-test('administrators keep the complete record', async () => {
+test('administrators keep the current profile fields', async () => {
   const { svc } = setup();
   const list = await svc.getUserList({ page: 1, size: 20 });
   const row = list.list.find(item => item._id === 'u1');
   assert.equal(row.USER_MOBILE, '13800001234');
   assert.equal(row.USER_MINI_OPENID, 'u1');
-  assert.equal(row.USER_FORMS.length, 6);
+  assert.deepEqual(Array.from(row.USER_FORMS, item => item.mark), ['sex', 'college', 'sub', 'studentId', 'campus']);
   const detail = await svc.getUser({ userId: 'u1' });
   assert.equal(detail.USER_MOBILE, '13800001234');
   assert.equal(detail.USER_FORMS.find(item => item.mark === 'studentId').val, '20230001');
@@ -135,7 +135,6 @@ test('the detail mapper renders restricted rows safely and shows the masked phon
   assert.equal(profile.name, '张三');
   assert.equal(profile.mobile, '138****1234');
   assert.deepEqual(profile.registers.map(item => item.value), ['无', '无', '无', '无', '无']);
-  assert.deepEqual(profile.studentCard, []);
   assert.deepEqual(profile.contacts, []);
   assert.deepEqual(profile.addresses, []);
   assert.deepEqual(profile.others, []);
@@ -143,17 +142,17 @@ test('the detail mapper renders restricted rows safely and shows the masked phon
   assert.equal(text.includes('undefined'), false);
 });
 
-test('customer service can review the student id and card of a pending user only', async () => {
+test('customer service can review the student id of a pending user only', async () => {
   const { svc } = setup();
   const detail = await svc.getUser({ userId: 'u2' }, { service: true, audit: true });
   assert.equal(detail.USER_STATUS, 0);
   assert.equal(detail.USER_MOBILE, '139****5678');
-  assert.deepEqual(JSON.parse(JSON.stringify(detail.USER_AUDIT)), { studentId: '20230002', studentCard: ['cloud://card2.jpg'] });
+  assert.deepEqual(JSON.parse(JSON.stringify(detail.USER_AUDIT)), { studentId: '20230002' });
   assert.equal(detail.USER_FORMS, undefined, '注册资料的其它项仍不返回');
   assert.equal(detail.USER_MINI_OPENID, undefined);
   assert.equal(detail.USER_OBJ, undefined);
   const text = JSON.stringify(detail);
-  for (const secret of ['外国语学院', '英语', '待审备注', '20230001']) assert.equal(text.includes(secret), false, secret);
+  for (const secret of ['外国语学院', '英语', '待审备注', '20230001', 'card2.jpg']) assert.equal(text.includes(secret), false, secret);
 
   // 列表永远不带审核资料，即使调用方要求。
   const list = await svc.getUserList({ page: 1, size: 20 }, { service: true, audit: true });
@@ -163,13 +162,15 @@ test('customer service can review the student id and card of a pending user only
   assert.equal(JSON.stringify(list).includes('card2.jpg'), false);
 });
 
-test('administrators still receive every registration field including the pending student card', async () => {
+test('administrators receive current registration fields, and retired card files stay private', async () => {
   const { svc } = setup();
   const detail = await svc.getUser({ userId: 'u2' }, { service: false, audit: false });
   assert.equal(detail.USER_MOBILE, '13900005678');
   assert.equal(detail.USER_AUDIT, undefined);
   assert.equal(detail.USER_FORMS.find(item => item.mark === 'studentId').val, '20230002');
-  assert.deepEqual(detail.USER_FORMS.find(item => item.mark === 'studentCard').val, ['cloud://card2.jpg']);
+  assert.ok(!JSON.stringify(detail).includes('card2.jpg'));
+  const list = await svc.getUserList({ page: 1, size: 20 });
+  assert.ok(!JSON.stringify(list).includes('card2.jpg'));
   assert.equal(detail.USER_OBJ.memo, '待审备注');
 });
 
@@ -177,7 +178,7 @@ test('the detail mapper exposes the audit block only when the server sends it', 
   const UI = require('../../miniprogram/projects/crun/biz/admin_console_biz.js');
   const pending = UI.userProfile({ _id: 'u2', USER_STATUS: 0, USER_NAME: '李四', USER_MOBILE: '139****5678',
     USER_AUDIT: { studentId: '20230002', studentCard: ['https://signed.invalid/card'], error: '' } });
-  assert.deepEqual(pending.audit, { studentId: '20230002', studentCard: ['https://signed.invalid/card'], error: '' });
+  assert.deepEqual(pending.audit, { studentId: '20230002' });
   const approved = UI.userProfile({ _id: 'u1', USER_STATUS: 1, USER_NAME: '张三' });
   assert.equal(approved.audit, null);
 });

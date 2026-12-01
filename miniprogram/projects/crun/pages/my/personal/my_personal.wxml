@@ -12,3 +12,4 @@
   <button bindtap="bindCancelAccountTap" disabled="{{saving || phoneAuthorizing || loggingOut || cancellingAccount}}" class="profile-cancel-account">注销账户</button>
 </view>
 <message-popup />
+<app-dialog id="app-dialog" />

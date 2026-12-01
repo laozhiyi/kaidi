@@ -8,7 +8,9 @@ const Operations = require('./operations_service.js');
 const reputation = require('./reputation_rules.js');
 class FeedbackService extends Base {
  sourceFingerprint(p) {
-  return store.key(p.type, p.title, p.content, p.contact || '', p.img || [], p.orderId || '');
+  const fields=[p.type, p.title, p.content, p.contact || '', p.img || [], p.orderId || ''];
+  if (p.deliveryIssue) fields.push(p.deliveryIssue);
+  return store.key(...fields);
  }
  async submittedFeedback(userId, p) {
   await new Mail()._user(userId);
@@ -37,15 +39,33 @@ class FeedbackService extends Base {
  }
  async insertFeedback(userId,p,sourceFingerprint = this.sourceFingerprint(p)) {
   const user=await new Mail()._user(userId);new Mail()._request(p.requestId);rules.text(p.title,'反馈标题',60,true);rules.text(p.content,'反馈内容',1000,true);rules.text(p.type,'反馈类型',30,true);rules.images(p.img||[]);
+  if (store.scope()?.campus?.enabled === false && !p.orderId) this.AppError('该校区已停用，只能反馈本人存量订单');
   const id=store.key(this.getProjectId(),userId,p.requestId);
   await store.transaction(async tx=>{const actor=await new Mail()._actor(tx,{userId,user});const old=await store.get(tx,'feedback',id);if(old){if(old.FB_SOURCE_FINGERPRINT ? old.FB_SOURCE_FINGERPRINT!==sourceFingerprint : old.FB_FINGERPRINT!==store.key(p))this.AppError('相同请求标识不能提交不同内容');return;}
    await store.assertRequestOpen(tx,this.getProjectId(),userId,'feedback/insert',p.requestId);
-   if(p.orderId){const mail=await store.get(tx,'mail',p.orderId);if(!mail||mail._pid!==this.getProjectId()||![mail.MAIL_USER_ID,mail.MAIL_ACCEPT_USER_ID].includes(userId))this.AppError('只能关联本人参与的订单');}
+   if(p.deliveryIssue && (p.type!=='complain' || !p.orderId || !['未收到','送错地址','物品损坏'].includes(p.deliveryIssue))) this.AppError('送达投诉类型无效');
+   if(p.orderId){
+    const mail=await store.get(tx,'mail',p.orderId);
+    if(!mail||mail._pid!==this.getProjectId()||![mail.MAIL_USER_ID,mail.MAIL_ACCEPT_USER_ID].includes(userId))this.AppError('只能关联本人参与的订单');
+    if(p.deliveryIssue && mail.MAIL_USER_ID !== userId) this.AppError('仅发布者可提交送达投诉');
+    if(p.deliveryIssue==='物品损坏' && new Set(p.img||[]).size<3) this.AppError('请依次上传外包装、面单和损坏部位三类照片');
+    if (p.deliveryIssue && mail.MAIL_STATUS===2 && !mail.MAIL_ADMIN_DELETED) {
+     mail._id=p.orderId;
+     mail.MAIL_STATUS=3;
+     mail.MAIL_EXCEPTION={reason:p.deliveryIssue,note:p.content,images:p.img||[],previousStatus:2,at:Date.now(),
+      applicantRole:'admin',feedbackId:id,...(p.deliveryIssue==='物品损坏'?{damageEvidence:true}:{})};
+     await new Mail()._record(tx,mail,{userId},'complaint_hold',store.key('complaint_hold',id),'送达投诉已转待核验，订单暂停结算','','',
+      {title:'送达投诉待核验',content:'订单已转入异常处理，结算暂停，请留意投诉处理结果。'});
+    }
+    // 与自动评价争用同一订单，避免投诉和自动评价各自提交时互相看不到。
+    if(p.type==='complain' && mail.MAIL_STATUS===9) await store.set(tx,'mail',p.orderId,{...mail,MAIL_LAST_COMPLAINT_AT:Date.now()});
+   }
    const target = await this._ratingTarget(tx, { FB_TYPE: p.type, FB_ORDER_ID: p.orderId, FB_USER_ID: userId });
    // 与新申诉一起提交；重试和失败事务不消耗次数，不同用户不共用写锁。
    await store.limitInTransaction(tx,this.getProjectId(),userId,'feedback',5,3600000);
    await store.set(tx,'feedback',id,{_pid:this.getProjectId(),FB_ID:id,FB_FINGERPRINT:store.key(p),FB_SOURCE_FINGERPRINT:sourceFingerprint,FB_USER_ID:userId,FB_USER_NAME:actor.USER_NAME,FB_USER_MOBILE:actor.USER_MOBILE,FB_TYPE:p.type,FB_TITLE:p.title,FB_CONTENT:p.content,FB_CONTACT:p.contact||'',FB_IMG:p.img||[],FB_ORDER_ID:p.orderId||'',FB_STATUS:0,FB_REPLY:'',FB_REPLY_TIME:0,FB_ADD_TIME:Date.now(),FB_EDIT_TIME:Date.now(),FB_VERSION:0,FB_HISTORY:[],
-    FB_TARGET_USER_ID: target ? target.userId : '', FB_TARGET_NAME: target ? target.name : '', FB_TARGET_ROLE: target ? target.role : '', FB_REVIEW_SCORE: 0});
+    FB_TARGET_USER_ID: target ? target.userId : '', FB_TARGET_NAME: target ? target.name : '', FB_TARGET_ROLE: target ? target.role : '', FB_REVIEW_SCORE: 0,
+    ...(p.deliveryIssue?{FB_DELIVERY_ISSUE:p.deliveryIssue}:{})});
   });return {id};
  }
  async getMyFeedbackList(userId,p){await new Mail()._user(userId);const result=await new Operations().list('feedback',{FB_USER_ID:userId},p.page||1,'FB_ADD_TIME');return result;}

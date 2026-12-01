@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
+const { runWithDialogs } = require('../test-support/dialog-mock.cjs');
 const { notificationStub } = require('../test-support/notification-client-harness.cjs');
 const { harness: adminHarness } = require('../test-support/admin-console-harness.cjs');
 const { summarize } = require('../../cloudfunctions/mcloud/project/crun/service/reputation_rules.js');
@@ -29,7 +29,7 @@ function harness(responses = {}, allowed = true) {
     const file = path.resolve(mini, relative);
     if (cache.has(file)) return cache.get(file).exports;
     const module = { exports: {} }; cache.set(file, module);
-    vm.runInNewContext(fs.readFileSync(file, 'utf8'), { module, console, Date, wx,
+    runWithDialogs(fs.readFileSync(file, 'utf8'), { module, console, Date, wx,
       setTimeout(fn) { const id = ++timerId; timers.set(id, fn); return id; }, clearTimeout: id => timers.delete(id),
       Page: page => pages.set(file, page),
       require(name) {
@@ -163,7 +163,7 @@ test('completed orders turn grey in detail and only the order list starts a rati
   }
   assert.equal(UI.detail({ MAIL_STATUS: 9, MAIL_OBJ: {}, MAIL_CAN_REVIEW: true, MAIL_REVIEWED: true }).primary, 'orders');
   assert.match(myDetail, /detailUI\.status === 9 \? 'od-footer-done'/);
-  assert.match(myDetail, /disabled="\{\{busy \|\| loading \|\| error \|\| detailUI\.status === 9\}\}"/);
+  assert.match(myDetail, /disabled="\{\{busy \|\| loading \|\| error \|\| detailUI\.status === 9 \|\|[^}]+pickup[^}]+\}\}"/);
 });
 
 test('order complaints identify either counterpart before submission and block unresolved order information', async () => {

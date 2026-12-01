@@ -4,6 +4,7 @@
  * Date: 2020-11-14 07:48:00 
  */
 
+const Dialog = require('./dialog_helper.js');
 const helper = require('./helper.js');
 const dataHelper = require('./data_helper.js');
 const cacheHelper = require('./cache_helper.js');
@@ -95,6 +96,7 @@ async function callCloudData(route, params = {}, options) {
 async function callCloud(route, params = {}, options = {}) {
 	options = options || {};
 	if (typeof route !== 'string' || !route) return Promise.reject(new Error('请求地址无效'));
+	const dialogPage = Dialog.currentPage() || null;
  const userRequest = !route.startsWith('admin/') && !route.startsWith('work/') && route !== 'tenant/catalog';
  const globalAccount = route === 'passport/logout' || route === 'passport/cancel';
  const epoch = sessionEpoch;
@@ -114,7 +116,7 @@ async function callCloud(route, params = {}, options = {}) {
 	let request = key && readRequests.get(key);
 	if (!request) {
   const unlock = isReadRoute(route) || route === 'tenant/catalog' || globalAccount ? () => {} : Tenant.lock();
-		request = callCloudOnce(data, { ...options, isSessionCurrent: current }).finally(unlock);
+		request = callCloudOnce(data, { ...options, isSessionCurrent: current, dialogPage }).finally(unlock);
 		if (key) {
 			readRequests.set(key, request);
 			const clear = () => { if (readRequests.get(key) === request) readRequests.delete(key); };
@@ -131,6 +133,7 @@ async function callCloud(route, params = {}, options = {}) {
 }
 
 function callCloudOnce(data, options) {
+	const showError = notice => Dialog.showModal(notice, options.dialogPage);
 
 	let title = '加载中';
 	let hint = true;
@@ -180,7 +183,7 @@ function callCloudOnce(data, options) {
 					console.log(res)
 					// 逻辑错误&数据校验错误 
 					if (hint) {
-						wx.showModal({
+						showError({
 							title: '温馨提示',
 							content: res.result.msg,
 							showCancel: false
@@ -208,7 +211,7 @@ function callCloudOnce(data, options) {
 				}
 				else if (res.result.code != CODE.SUCC) {
 					if (hint) {
-						wx.showModal({
+						showError({
 							title: '温馨提示',
 							content: '系统开小差了，请稍后重试',
 							showCancel: false
@@ -227,27 +230,27 @@ function callCloudOnce(data, options) {
 				if (hint) {
 					console.log(err)
 					if (err && err.errMsg && err.errMsg.includes('-501000') && err.errMsg.includes('Environment not found')) {
-						wx.showModal({
+						showError({
 							title: '',
 							content: '未找到云环境ID，请按手册检查前端配置文件setting.js的配置项【CLOUD_ID】或咨询作者微信cclinux0730',
 							showCancel: false
 						});
 
 					} else if (err && err.errMsg && err.errMsg.includes('-501000') && err.errMsg.includes('FunctionName')) {
-						wx.showModal({
+						showError({
 							title: '',
 							content: '云函数未创建或者未上传，请参考手册或咨询作者微信cclinux0730',
 							showCancel: false
 						});
 
 					} else if (err && err.errMsg && err.errMsg.includes('-501000') && err.errMsg.includes('performed in the current function state')) {
-						wx.showModal({
+						showError({
 							title: '',
 							content: '云函数正在上传中或者上传有误，请稍候',
 							showCancel: false
 						});
 					} else
-						wx.showModal({
+						showError({
 							title: '',
 							content: '网络故障，请稍后重试',
 							showCancel: false

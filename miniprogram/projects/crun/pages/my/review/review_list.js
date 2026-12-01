@@ -25,7 +25,7 @@ module.exports = function createReviewPage(direction) {
           const score = Math.round(Math.max(0, Math.min(5, Number(item.REVIEW_SCORE) || 0)));
           return {
             _id: item._id,
-            name: item.REVIEW_NAME || (direction === 'received' ? item.REVIEW_FROM_NAME : item.REVIEW_TO_NAME) || '用户',
+            name: item.REVIEW_AUTO === true ? '系统自动好评' : item.REVIEW_NAME || (direction === 'received' ? item.REVIEW_FROM_NAME : item.REVIEW_TO_NAME) || '用户',
             avatar: item.REVIEW_PIC || '',
             score,
             content: item.REVIEW_CONTENT || '',

@@ -33,3 +33,4 @@
 	<cmpt-detail mode="mode1" doFav="{{true}}" type="news" topBtnShow="{{topBtnShow}}" oid="{{news._id}}" cate="{{news.NEWS_CATE_NAME}}" title="{{news.NEWS_TITLE}}" cover="{{news.NEWS_PIC[0]}}" qr="{{news.NEWS_QR}}" desc="查看详情"  bg="{{skin.PROJECT_COLOR}}"></cmpt-detail>
 </block>
 <message-popup />
+<app-dialog id="app-dialog" />

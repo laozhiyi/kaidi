@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
+const { runWithDialogs } = require('./dialog-mock.cjs');
 const crypto = require('node:crypto');
 const root = path.resolve(__dirname, '../../miniprogram');
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -39,7 +39,7 @@ function client({ unselected = false, admin = false } = {}) {
     const filename = path.resolve(root, relative);
     if (modules.has(filename)) return modules.get(filename).exports;
     const module = { exports: {} }; modules.set(filename, module);
-    vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
+    runWithDialogs(fs.readFileSync(filename, 'utf8'), {
       module, wx, Date: Clock, console: { log() {}, error() {}, warn() {} },
       setTimeout(fn, delay) { const id = ++timerId; timers.set(id, { fn, at: now + Math.max(0, delay), delay }); return id; },
       clearTimeout: id => timers.delete(id),

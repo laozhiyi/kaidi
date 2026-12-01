@@ -1,3 +1,4 @@
+const Dialog = require('../../../../../helper/dialog_helper.js');
 const cloudHelper = require('../../../../../helper/cloud_helper.js');
 const ProjectBiz = require('../../../biz/project_biz.js');
 const PassportBiz = require('../../../../../comm/biz/passport_biz.js');
@@ -75,7 +76,7 @@ Page({
       await new Promise((resolve, reject) => wx.saveImageToPhotosAlbum({ filePath: path, success: resolve, fail: reject }));
       wx.showToast({ title: '已保存到相册', icon: 'success' });
     } catch (error) {
-      wx.showModal({ title: '保存失败', content: '请允许保存到相册后重试', confirmText: '去设置',
+      Dialog.showModal({ title: '保存失败', content: '请允许保存到相册后重试', confirmText: '去设置',
         success: result => { if (result.confirm) wx.openSetting({}); } });
     } finally {
       wx.hideLoading();

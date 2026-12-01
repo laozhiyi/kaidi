@@ -3,14 +3,14 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
+const { runWithDialogs } = require('../test-support/dialog-mock.cjs');
 
 function client(entry) {
  let page, identity = '', subscriptions = 0, gates = 0, commands = 0;
  const prompts = [], navigations = [];
  const passport = { getUserId: () => identity, loginMustCancelWin: async (_, options) => { prompts.push(options); return !!identity; } };
  const wx = { getStorageSync: () => '', removeStorageSync() {}, navigateTo: value => navigations.push(value), showLoading() {}, hideLoading() {} };
- vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../miniprogram/projects/crun/pages/' + entry), 'utf8'), {
+ runWithDialogs(fs.readFileSync(path.resolve(__dirname, '../../miniprogram/projects/crun/pages/' + entry), 'utf8'), {
   Page: value => page = value, wx, console: { info() {} },
   require(name) {
    if (name.includes('passport_biz')) return passport;

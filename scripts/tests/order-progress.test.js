@@ -57,17 +57,17 @@ test('each real order operation lights exactly its own milestone in details and 
  }
 });
 
-test('admin completion before collection never invents acceptance, pickup or delivery', async () => {
+test('admin cannot complete an unfulfilled order and may restore its workflow', async () => {
  const f = fixture(), id = await f.publish();
  await f.service.holdMail('admin', id, { requestId: f.req('hold'), note: '用户要求人工处理' });
- await f.service.resolveMail('admin', id, { requestId: f.req('resolve'), resolution: 'complete', note: '双方同意完结' });
+ await assert.rejects(f.service.resolveMail('admin', id, { requestId: f.req('resolve'), resolution: 'complete', note: '双方同意完结' }), /须核实接单骑手和送达凭证/);
+ await f.service.resolveMail('admin', id, { requestId: f.req('resume'), resolution: 'resume', note: '恢复流程' });
  const dto = await f.service.viewMail('poster', id), ui = UI.detail(dto);
- assert.deepEqual(flags(ui.steps), [true, false, false, false, true]);
- assert.match(ui.title, /管理员.*完结/);
+ assert.deepEqual(flags(ui.steps), [true, false, false, false, false]);
  assert.doesNotMatch(ui.note, /顺利|确认收货/);
  assert.equal(ui.steps[2].timeText, ''); assert.equal(ui.steps[3].timeText, '');
  const admin = harness('orders/detail/admin_order_detail.js').UI.order(dto);
- assert.deepEqual(flags(admin.steps), [true, false, false, false, true]);
+ assert.deepEqual(flags(admin.steps), [true, false, false, false, false]);
  assert.equal(admin.steps[4].timeText, ui.steps[4].timeText);
 });
 
@@ -118,8 +118,8 @@ for (const serviceType of ['take', 'send', 'buy']) test(serviceType + ' legacy e
  forms.push({ mark: 'serviceType', val: serviceType });
  if (serviceType === 'buy') forms.push(...Object.entries({ goods: '矿泉水', buyQuantity: 1, goodsBudget: 5 }).map(([mark, val]) => ({ mark, val })));
  const id = await f.publish({ forms });
- for (const [method, actor] of [['acceptMail','rider'], ['pickupMail','rider'], ['deliverMail','rider'], ['finishMail','poster']]) {
-  await f.service[method](actor, id, { requestId: f.req(method), note: 'PRIVATE_HANDOVER_NOTE', images: ['cloud://proof'] });
+ for (const [method, actor] of [['acceptMail','rider'], ['pickupMail','rider'], ['deliverMail','rider'], ...(serviceType==='buy'?[['confirmGoodsPayment','rider']]:[]), ['finishMail','poster']]) {
+  await f.service[method](actor, id, { requestId: f.req(method), note: 'PRIVATE_HANDOVER_NOTE', images: ['cloud://proof'], ...(serviceType==='buy'&&method==='pickupMail'?{goodsPaid:'5.00'}:{}) });
  }
  const stored = f.table('mail').get(id);
  delete stored.MAIL_ACCEPT_TIME; delete stored.MAIL_PICKUP_TIME; delete stored.MAIL_DELIVERED_TIME;
@@ -151,8 +151,7 @@ test('a delivered legacy order labels missing earlier evidence as unrecorded ins
 
 test('real controller formatting cannot turn legacy zero or invalid times into evidence of acceptance', async () => {
  const f = fixture(), id = await f.publish();
- await f.service.holdMail('admin', id, { requestId: f.req('format-hold'), note: '人工介入' });
- await f.service.resolveMail('admin', id, { requestId: f.req('format-resolve'), resolution: 'complete', note: '人工完结' });
+ Object.assign(f.table('mail').get(id), { MAIL_STATUS:9, MAIL_OVER_TIME:Date.now() });
  for (const value of ['0', '-1', -1, true, 'bad', null, Infinity]) {
   f.table('mail').get(id).MAIL_ACCEPT_TIME = value;
   const dto = await controller(f, 'poster', { id }).viewMail();

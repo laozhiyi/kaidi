@@ -25,3 +25,4 @@
   <button class="op-button-primary" bindtap="bindService">意见反馈</button>
 </view>
 <message-popup />
+<app-dialog id="app-dialog" />

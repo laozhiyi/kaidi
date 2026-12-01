@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
+const { runWithDialogs } = require('./dialog-mock.cjs');
 const root = path.resolve(__dirname, '../..');
 const copy = value => value === undefined ? undefined : structuredClone(value);
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -46,7 +46,7 @@ function harness() {
     const filename = path.resolve(root, relative);
     if (modules.has(filename)) return modules.get(filename).exports;
     const module = { exports: {} }; modules.set(filename, module);
-    vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
+    runWithDialogs(fs.readFileSync(filename, 'utf8'), {
       console, module, wx, Date, getCurrentPages: () => currentPages,
       setTimeout: (fn, delay) => { const id = ++timerId; timers.set(id, { fn, delay }); return id; }, clearTimeout: id => timers.delete(id),
       clearInterval() {}, Page: definition => definitions.set(filename, definition), Component: definition => definitions.set(filename, definition),

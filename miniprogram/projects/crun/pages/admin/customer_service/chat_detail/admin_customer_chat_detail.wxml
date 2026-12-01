@@ -24,3 +24,4 @@
   </block>
   <view wx:if="{{isLoad && !service}}" class="ac-chat-state"><view class="ac-state-title">{{errorText || '会话暂不可用'}}</view><button class="ac-secondary" bindtap="bindRefreshTap" loading="{{loading}}">重新加载</button></view>
 </view>
+<app-dialog id="app-dialog" />

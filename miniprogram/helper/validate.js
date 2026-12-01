@@ -4,6 +4,7 @@
  * Date: 2021-01-07 07:48:00 
  *  
  */
+const Dialog = require('./dialog_helper.js');
 const pageHelper = require('./page_helper.js');
 
 const CHECK_OPEN = true;
@@ -579,7 +580,7 @@ function check(data, rules, that) {
 
 function _showError(result, formName, that) { //admin/client
 	if (CHECK_SOURCE == 'client') {
-		wx.showModal({
+		Dialog.showModal({
 			title: '温馨提示',
 			content: result,
 			showCancel: false,
