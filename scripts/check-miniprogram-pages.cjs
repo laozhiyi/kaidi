@@ -19,11 +19,14 @@ function walk(dir) {
 function localTarget(file, reference) {
   return reference.startsWith('/') ? path.join(mini, reference) : path.resolve(path.dirname(file), reference);
 }
+function registeredPages(app) {
+  return app.pages.concat((app.subPackages || app.subpackages || []).flatMap(pkg => pkg.pages.map(page => pkg.root.replace(/\/$/, '') + '/' + page)));
+}
 function audit() {
   const app = JSON.parse(read(path.join(mini, 'app.json')));
   const project = JSON.parse(read(path.join(workspace, 'project.config.json')));
   assert.equal(path.resolve(workspace, project.miniprogramRoot), mini, '开发者工具必须使用正确的小程序根目录');
-  const pages = app.pages.concat((app.subPackages || app.subpackages || []).flatMap(pkg => pkg.pages.map(page => pkg.root + '/' + page)));
+  const pages = registeredPages(app);
   const registered = new Set(pages);
   assert.equal(registered.size, pages.length, 'app.json 中不能重复注册页面');
   for (const route of pages) {
@@ -32,7 +35,7 @@ function audit() {
     }
     assert.match(read(path.join(mini, route + '.wxml')), /<app-dialog\s+id="app-dialog"\s*\/>/, route + ' 缺少自定义弹窗容器');
   }
-  for (const tab of app.tabBar.list) assert.ok(registered.has(tab.pagePath), '未注册的 tabBar：' + tab.pagePath);
+  for (const tab of app.tabBar.list) assert.ok(app.pages.includes(tab.pagePath), 'tabBar 页面必须在主包注册：' + tab.pagePath);
   const files = walk(mini);
   for (const file of files) {
     const relative = slash(path.relative(mini, file));
@@ -340,4 +343,4 @@ if (require.main === module) {
     }
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
-module.exports = { audit, compile };
+module.exports = { audit, compile, registeredPages };

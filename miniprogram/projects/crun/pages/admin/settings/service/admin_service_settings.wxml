@@ -1,5 +1,5 @@
-<view wx:if="{{isAdmin}}" class="ac-page">
-  <view class="ac-breadcrumb"><text class="ac-link" bindtap="bindBack">‹ 管理中心</text><text>/</text><text>服务设置</text></view>
+<view wx:if="{{isAdmin}}" class="ac-page" style="padding-top: {{settingsBarHeight}}px;">
+  <view class="ac-breadcrumb"><text class="ac-link" bindtap="bindBack" role="button">‹ 管理中心</text><text>/</text><text>服务设置</text></view>
   <view class="ac-heading"><view><view class="ac-title">服务范围与营业时间</view><view class="ac-subtitle">维护服务开关、校区与营业安排</view></view></view>
   <include src="../settings_state.wxml" />
   <block wx:if="{{config}}">

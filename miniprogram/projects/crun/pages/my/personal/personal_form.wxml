@@ -38,9 +38,9 @@
     </view>
     <view id="guide-studentId" class="{{guideField === 'studentId' ? 'form-guide-invalid' : ''}} profile-field profile-student-id-field">
       <view wx:if="{{guideField === 'studentId'}}" class="form-guide-message">{{guideMessage}}</view>
-      <text class="profile-field-label">学号</text>
-      <input class="profile-field-input" type="number" value="{{profileStudentId}}" maxlength="12" placeholder="学号须为12位数字" aria-label="学号须为12位数字" bindinput="bindProfileFieldInput" data-field="profileStudentId" />
-      <view class="profile-field-note profile-student-id-note">请如实填写本人 12 位真实学号；如填写不规范或虚构信息，经人工复核查实后，平台将暂停或停止该账号的小程序使用权限。</view>
+      <text class="profile-field-label">学号/工号</text>
+      <input class="profile-field-input" type="number" value="{{profileStudentId}}" maxlength="12" placeholder="请填写本人真实学号/工号" aria-label="请填写本人真实学号/工号" bindinput="bindProfileFieldInput" data-field="profileStudentId" />
+      <view class="profile-field-note profile-student-id-note">请如实填写本人学号/工号，人工审核未通过将停用账号。</view>
     </view>
     <view id="guide-campus" class="{{guideField === 'campus' ? 'form-guide-invalid' : ''}} profile-campus-control {{campus ? 'profile-campus-selected' : ''}}" bindtap="bindOpenCampusPicker" hover-class="profile-campus-pressed" role="button" aria-label="{{profileCampusFixed ? '查看校区' : '选择所在校区'}}"><view wx:if="{{guideField === 'campus'}}" class="form-guide-message">{{guideMessage}}</view><view><view class="profile-field-label">所在校区</view><view class="profile-campus-value">{{campus || '请选择所在校区'}}</view></view><view class="profile-campus-action">{{profileCampusFixed ? '查看校区' : campus ? '更换' : '选择'}}<text class="icon-right"></text></view></view>
   </view>

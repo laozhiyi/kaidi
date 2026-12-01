@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { registeredPages } = require('../check-miniprogram-pages.cjs');
 const { harness, mini } = require('../test-support/admin-console-harness.cjs');
 const { fixture } = require('../test-support/operations-fixture.cjs');
 const event = dataset => ({ currentTarget: { dataset } });
@@ -17,9 +18,9 @@ const detailPage = 'orders/detail/admin_order_detail.js';
 const pricePage = 'settings/pricing/admin_pricing_settings.js';
 
 test('every console destination is a registered independent page and primary navigation replaces only its current page', () => {
-  const app = JSON.parse(fs.readFileSync(path.join(mini, 'app.json'), 'utf8'));
+  const pages = registeredPages(JSON.parse(fs.readFileSync(path.join(mini, 'app.json'), 'utf8')));
   const h = harness('projects/crun/cmpts/admin_nav/admin_nav.js');
-  for (const url of Object.values(h.UI.ROUTES)) assert.ok(app.pages.includes(url.slice(1)), url);
+  for (const url of Object.values(h.UI.ROUTES)) assert.ok(pages.includes(url.slice(1)), url);
   h.page.data.active = 'home'; h.page.bindNavigate(event({ key: 'orders' }));
   assert.equal(h.navigation[0].method, 'redirectTo'); assert.equal(h.navigation[0].url, h.UI.ROUTES.orders);
   h.page.bindNavigate(event({ key: 'home' })); assert.equal(h.navigation.length, 1);
@@ -161,6 +162,32 @@ test('refresh cannot discard unsaved configuration and discard restores a separa
   const h = harness(pricePage, () => config); await h.page.onLoad(); h.page.bindEdit(input('smallPrice', '4.2'));
   await h.page.onPullDownRefresh(); assert.equal(h.calls.length, 1); assert.equal(h.page.data.config.smallPrice, '4.2');
   await h.page.bindDiscard(); assert.equal(h.page.data.config.smallPrice, 1.5); assert.equal(h.page.data.dirty, false);
+});
+
+test('settings pages ask before leaving with unsaved edits', async () => {
+  for (const [file, key, value] of [
+    [pricePage, 'smallPrice', '4.2'],
+    ['settings/service/admin_service_settings.js', 'openHour', '9'],
+    ['settings/rules/admin_rules_settings.js', 'maxActiveOrders', '4']
+  ]) {
+    for (const confirm of [false, true]) {
+      const h = harness(file, () => config, { confirm, stackLength: 2 });
+      await h.page.onLoad();
+      h.page.bindEdit(input(key, value));
+      await Promise.all([h.page.bindBack(), h.page.bindBack()]);
+      assert.equal(h.confirmations.length, 1);
+      assert.equal(h.confirmations[0].confirmText, '放弃并返回');
+      assert.equal(h.confirmations[0].cancelText, '继续编辑');
+      assert.equal(h.page.data.config[key], value);
+      assert.equal(h.navigation.length, confirm ? 1 : 0);
+      assert.equal(h.calls.length, 1);
+    }
+  }
+  const clean = harness(pricePage, () => config, { stackLength: 2 });
+  await clean.page.onLoad();
+  await clean.page.bindBack();
+  assert.equal(clean.confirmations.length, 0);
+  assert.equal(clean.navigation[0].method, 'navigateBack');
 });
 
 test('denied admins never read records and ordinary admins cannot mutate settings or run maintenance', async () => {

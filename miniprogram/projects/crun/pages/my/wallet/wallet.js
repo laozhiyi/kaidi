@@ -35,7 +35,7 @@ Page({
     isLoad: false, loading: false, error: '', points: 0, profileComplete: false, tab: 'shop',
     items: [], shopEmpty: false, vouchers: [], voucherPage: 0, voucherMore: false, voucherLoading: false, voucherLoaded: false,
     logs: [], page: 0, hasMore: false, logsVisible: false,
-    voucherVisible: false, voucher: null, redeeming: false, using: false
+    voucherVisible: false, voucher: null, redeeming: false, using: false, imagePreview: null
   },
   onLoad() {
     ProjectBiz.initPage(this);
@@ -122,6 +122,11 @@ Page({
     wx.setStorageSync(PENDING_KEY, pending);
     return pending.requestId;
   },
+  bindPreviewItem(e) {
+    const item = this.data.items.find(entry => entry.id === e.currentTarget.dataset.id);
+    if (item && item.iconSrc) this.setData({ imagePreview: { src: item.iconSrc, name: item.name } });
+  },
+  bindCloseImagePreview() { this.setData({ imagePreview: null }); },
   bindRedeemTap(e) {
     if (this.data.redeeming) return;
     const item = this.data.items.find(entry => entry.id === e.currentTarget.dataset.id);

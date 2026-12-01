@@ -429,7 +429,7 @@ test('staff invite is single use, expires and only applies to accounts without a
 
 test('customer service pages replace the campus seat pages everywhere', () => {
 	const app = JSON.parse(fs.readFileSync(path.join(mini, 'app.json'), 'utf8'));
-	const pages = app.pages.join('\n');
+	const pages = require('../check-miniprogram-pages.cjs').registeredPages(app).join('\n');
 	assert.match(pages, /pages\/customer_service\/chat\/customer_service_chat/);
 	assert.match(pages, /pages\/admin\/customer_service\/chat_list\/admin_customer_chat_list/);
 	assert.match(pages, /pages\/admin\/customer_service\/chat_detail\/admin_customer_chat_detail/);

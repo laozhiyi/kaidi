@@ -14,5 +14,5 @@ Page({
   bindEdit(e) { Settings.edit(this, e); },
   bindSave() { return Settings.save(this); },
   bindDiscard() { return Settings.discard(this); },
-  bindBack() { UI.back('settings'); }
+  bindBack() { return Settings.back(this); }
 });

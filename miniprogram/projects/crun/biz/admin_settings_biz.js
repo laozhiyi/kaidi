@@ -5,17 +5,14 @@ const KEYS = {
   pricing: ['smallPrice', 'mediumPrice', 'largePrice', 'maxPackages', 'offlineNotice'],
   rules: ['maxActiveOrders', 'maxOpenOrders', 'deliveryMinutes', 'urgentMinutes', 'urgentEnabled', 'registrationReview']
 };
-function dirty(page, value) {
-  page.setData({ dirty: value });
-  if (value && wx.enableAlertBeforeUnload) wx.enableAlertBeforeUnload({ message: '设置尚未保存，离开将丢失修改。' });
-  if (!value && wx.disableAlertBeforeUnload) wx.disableAlertBeforeUnload();
-}
 function apply(page, config) {
   page._saved = JSON.parse(JSON.stringify(config));
-  page.setData({ config: JSON.parse(JSON.stringify(config)) });
-  dirty(page, false);
+  page.setData({ config: JSON.parse(JSON.stringify(config)), dirty: false });
 }
-function start(page) { if (UI.start(page)) return load(page); }
+function start(page) {
+  page.setData({ settingsBarHeight: getApp().globalData.customBarHeight || 64 });
+  if (UI.start(page)) return load(page);
+}
 function show(page) {
   const reload = page._visible === false;
   page._visible = true;
@@ -37,12 +34,22 @@ function edit(page, event) {
   if (!page.data.isSuperAdmin || page.data.busy || !page.data.config) return;
   const key = event.currentTarget.dataset.key;
   if (!KEYS[page.data.section].includes(key)) return;
-  page.setData({ ['config.' + key]: event.detail.value });
-  dirty(page, true);
+  page.setData({ ['config.' + key]: event.detail.value, dirty: true });
 }
 async function discard(page) {
   if (!page.data.dirty || page.data.busy || !page._saved) return;
   if (await UI.confirm('恢复已保存的设置', '当前未保存的修改将被放弃。')) apply(page, page._saved);
+}
+async function back(page) {
+  if (page.data.busy || page._confirmingBack) return;
+  if (!page.data.dirty) return UI.back('settings');
+  page._confirmingBack = true;
+  try {
+    const confirmed = await UI.confirm('放弃未保存的修改？', '设置尚未保存，离开将丢失修改。', '放弃并返回', '继续编辑');
+    if (confirmed && page._visible) return UI.back('settings');
+  } finally {
+    page._confirmingBack = false;
+  }
 }
 async function save(page) {
   if (!UI.authorize(page) || !page.data.isSuperAdmin || !page.data.config || page.data.busy || page.data.loading || page.data.error) return;
@@ -69,4 +76,4 @@ async function save(page) {
   } catch (error) { if (page._visible) Ops.error(error); }
   finally { if (!page._unloaded) page.setData({ busy: false }); }
 }
-module.exports = { start, show, load, edit, discard, save };
+module.exports = { start, show, load, edit, discard, save, back };

@@ -262,8 +262,8 @@ function changed(page) {
     if (channel && channel.emit) channel.emit('changed');
   }
 }
-function confirm(title, content) {
-  return new Promise(resolve => Dialog.showModal({ title, content, confirmText: '确认提交', confirmColor: '#397bc8', success: result => resolve(!!result.confirm), fail: () => resolve(false) }));
+function confirm(title, content, confirmText = '确认提交', cancelText = '取消') {
+  return new Promise(resolve => Dialog.showModal({ title, content, confirmText, cancelText, confirmColor: '#397bc8', success: result => resolve(!!result.confirm), fail: () => resolve(false) }));
 }
 function summary(data) {
   const total = Number(data.total || 0);

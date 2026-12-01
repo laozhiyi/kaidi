@@ -7,7 +7,8 @@
       <view class="mall-hero-link" bindtap="bindOpenLogs"><text>积分明细</text><text class="icon-right"></text></view>
     </view>
     <view class="mall-points-value">{{points}}</view>
-    <view class="mall-hero-tip">完善个人资料后即可兑换，券码可在「已兑换」查看</view>
+    <view class="mall-hero-tip">需完善并<text class="mall-hero-emphasis">规范填写个人资料</text>后方可兑换</view>
+    <view class="mall-hero-note">资料不规范将暂停使用，券码可在「已兑换」查看</view>
   </view>
 
   <view class="mall-tabs">
@@ -17,7 +18,8 @@
 
   <block wx:if="{{tab === 'shop'}}">
     <view wx:for="{{items}}" wx:key="id" class="mall-card {{(item.redeemed || item.disabled) ? 'mall-card-disabled' : ''}}" data-id="{{item.id}}" bindtap="bindRedeemTap">
-      <view class="mall-card-icon mall-icon-{{item.iconKey}}"><image wx:if="{{item.iconSrc}}" class="mall-icon-img" src="{{item.iconSrc}}" mode="aspectFit"></image><text wx:else class="icon-ticket"></text></view>
+      <view wx:if="{{item.iconSrc}}" class="mall-card-icon mall-icon-{{item.iconKey}}" data-id="{{item.id}}" catchtap="bindPreviewItem" role="button" aria-label="查看{{item.name}}大图"><image class="mall-icon-img" src="{{item.iconSrc}}" mode="aspectFit"></image></view>
+      <view wx:else class="mall-card-icon mall-icon-default"><text class="icon-ticket"></text></view>
       <view class="mall-card-copy">
         <view class="mall-card-name">{{item.name}}</view>
         <view class="mall-card-desc">{{item.hint || '兑换后出示券码使用'}}</view>
@@ -104,6 +106,14 @@
         <view wx:elif="{{!hasMore}}" class="mall-more">没有更多了</view>
       </scroll-view>
       <button class="mall-sheet-close" bindtap="bindCloseLogs">关闭</button>
+    </view>
+  </view>
+
+  <view wx:if="{{imagePreview}}" class="mall-image-mask" catchtap="bindCloseImagePreview" catchtouchmove="noop">
+    <button class="mall-image-close" catchtap="bindCloseImagePreview" aria-label="关闭图片预览">×</button>
+    <view class="mall-image-preview" catchtap="noop">
+      <image class="mall-image-full" src="{{imagePreview.src}}" mode="widthFix"></image>
+      <view class="mall-image-name">{{imagePreview.name}}</view>
     </view>
   </view>
 </view>

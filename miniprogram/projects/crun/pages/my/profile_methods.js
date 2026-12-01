@@ -15,7 +15,7 @@ const academicDirectory = require('../../public/academic_directory.js');
 const collegeNames = Object.keys(academicDirectory);
 const fixedCampus = projectSetting.PUBLIC_PROFILE_CAMPUS;
 const PERSONAL_MARKS = new Set(['sex', 'college', 'sub', 'studentId', 'disclaimer']);
-const STUDENT_ID_RE = /^\d{12}$/;
+const STUDENT_ID_ERROR = '学号/工号错误';
 let campusCache = null;
 let campusRequest = null;
 let campusCacheVersion = 0;
@@ -416,11 +416,17 @@ function askCurrentAgreements() {
     fail: () => resolve('dismiss')
   }));
 }
+function isValidStudentId(studentId) {
+  if (typeof studentId !== 'string' || !/^(?:\d{8}|\d{10}|\d{12})$/.test(studentId)) return false;
+  const year = Number(studentId.slice(0, 4));
+  const currentYear = new Date().getFullYear();
+  return year >= 2000 && year <= currentYear;
+}
 async function saveCollections(page, patch, closeEditor = {}) {
   if (profileBusy(page) || page._agreementPrompting || !PassportBiz.getUserId()) return false;
   const studentId = ProfileBiz.formValue(page.data.formForms, 'studentId');
-  if (typeof studentId !== 'string' || !STUDENT_ID_RE.test(studentId)) {
-    pageHelper.showNoneToast('请先在个人资料填写12位数字学号');
+  if (!isValidStudentId(studentId)) {
+    pageHelper.showNoneToast(STUDENT_ID_ERROR);
     return false;
   }
   const userId = PassportBiz.getUserId(), requestScope = scopeKey(), epoch = sessionEpoch();
@@ -667,7 +673,7 @@ async function bindSubmitTap(e) {
       throw Guide.invalid('major', '请选择该学院的专业，或手动填写');
     }
     const studentId = this.data.profileStudentId;
-    if (typeof studentId !== 'string' || !STUDENT_ID_RE.test(studentId)) throw Guide.invalid('studentId', '学号须为12位数字');
+    if (!isValidStudentId(studentId)) throw Guide.invalid('studentId', STUDENT_ID_ERROR);
     // 已绑定过邀请人的账号不能再改；其余情况（注册 / 资料编辑）填了就提交。
     const inviteCode = this.data.inviteBound ? '' : InviteBiz.normalize(this.data.inviteCode);
     if (inviteCode && !INVITE_CODE_RE.test(inviteCode)) throw Guide.invalid('invite', '邀请码为6位大写字母或数字');
@@ -676,7 +682,7 @@ async function bindSubmitTap(e) {
       { mark: 'college', title: '学院', type: 'text', val: college },
       { mark: 'sub', title: '专业', type: 'text', val: major }
     ];
-    personal.push({ mark: 'studentId', title: '学号', type: 'text', val: studentId });
+    personal.push({ mark: 'studentId', title: '学号/工号', type: 'text', val: studentId });
     if (this.data.profileDisclaimer === true) personal.push({ mark: 'disclaimer', title: '免责声明', type: 'bool', val: true });
     const contacts = ProfileBiz.normalizeContacts(this.data.contacts), addresses = ProfileBiz.normalizeAddresses(this.data.addresses);
     const forms = collectionForms(this, contacts, addresses).filter(item => !PERSONAL_MARKS.has(item.mark) && item.mark !== 'campus').concat(personal);
@@ -687,7 +693,7 @@ async function bindSubmitTap(e) {
     const { formName, formMobile, formPic, isEdit } = this.data;
     const confirmed = await confirmProfile(this, formPic, [
       ['昵称', formName.trim()], [this.data.phoneLoginEnabled ? '手机号' : '联系电话', formMobile],
-      ['性别', this.data.profileSex], ['学院', college], ['专业', major], ['学号', studentId],
+      ['性别', this.data.profileSex], ['学院', college], ['专业', major], ['学号/工号', studentId],
       ['所在校区', this.data.campus], ['邀请码', inviteCode]
     ]);
     if (!confirmed || !isCurrent()) return;

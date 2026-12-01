@@ -765,17 +765,18 @@ test('profile save validates the student ID before showing a cancellable summary
   h.wx.showModal = options => dialogs.push(options);
   const editStudentId = value => page.bindProfileFieldInput(event({ field: 'profileStudentId' }, value));
   const saves = () => h.calls.filter(call => call.route === 'passport/edit_base');
-  for (const invalid of ['', '12345678901', '1234567890123', '12345678901A']) {
+  const currentYear = new Date().getFullYear();
+  for (const invalid of ['', '19991234', '2024A001', '202400', '2024001', '202400001', '20240000001', '2024000000001', `${currentYear + 1}0001`]) {
     editStudentId(invalid);
     await page.bindPersonalSubmit();
     assert.equal(page.data.guideField, 'studentId');
-    assert.match(page.data.saveError, /学号须为12位数字/);
+    assert.equal(page.data.saveError, '学号/工号错误');
   }
   assert.equal(dialogs.length, 0);
   assert.equal(saves().length, 0);
   assert.equal(h.uploads.length, 0);
 
-  editStudentId('012345678901');
+  editStudentId('202412301047');
   const cancelled = page.bindPersonalSubmit();
   await page.bindPersonalSubmit();
   assert.equal(dialogs.length, 1);
@@ -784,20 +785,33 @@ test('profile save validates the student ID before showing a cancellable summary
   assert.equal(summary.cancelText, '返回修改');
   assert.equal(summary.confirmText, '确认保存');
   assert.equal(summary.profileSummary, true);
-  assert.deepEqual(Array.from(summary.rows, row => row.label), ['昵称', '手机号', '性别', '学院', '专业', '学号', '所在校区']);
-  assert.equal(summary.rows.find(row => row.label === '学号').value, '012345678901');
+  assert.deepEqual(Array.from(summary.rows, row => row.label), ['昵称', '手机号', '性别', '学院', '专业', '学号/工号', '所在校区']);
+  assert.equal(summary.rows.find(row => row.label === '学号/工号').value, '202412301047');
   assert.ok(summary.rows.some(row => row.label === '所在校区' && row.value === page.data.campus));
   assert.equal(h.uploads.length, 0);
   summary.success({ confirm: false, cancel: true });
   await cancelled;
   assert.equal(saves().length, 0);
 
+  for (const valid of ['20240001', `${currentYear}0001`, '2000123456', '202412301047']) {
+    editStudentId(valid);
+    const index = dialogs.length;
+    const pending = page.bindPersonalSubmit();
+    assert.equal(dialogs.length, index + 1);
+    assert.equal(dialogs[index].rows.find(row => row.label === '学号/工号').value, valid);
+    dialogs[index].success({ confirm: false, cancel: true });
+    await pending;
+  }
+
+  editStudentId('2000123456');
+  const index = dialogs.length;
   const saved = page.bindPersonalSubmit();
-  dialogs[1].success({ confirm: true });
+  assert.equal(dialogs.length, index + 1);
+  dialogs[index].success({ confirm: true });
   await page.bindPersonalSubmit();
   await saved;
   assert.equal(saves().length, 1);
-  assert.equal(saves()[0].params.forms.find(item => item.mark === 'studentId').val, '012345678901');
+  assert.equal(saves()[0].params.forms.find(item => item.mark === 'studentId').val, '2000123456');
   assert.ok(!saves()[0].params.forms.some(item => item.mark === 'studentCard'));
   assert.ok(saves()[0].params.forms.some(item => item.mark === 'addresses'));
   assert.equal(page.data.saving, false);

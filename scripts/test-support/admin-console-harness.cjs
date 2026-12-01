@@ -9,7 +9,7 @@ function harness(relative, get = () => ({}), options = {}) {
   const calls = [], navigation = [], errors = [], patches = [], scrolls = [], events = [], confirmations = [], sheets = [], cache = {};
   const wx = {
     setNavigationBarColor() {}, setNavigationBarTitle() {}, stopPullDownRefresh() {}, showToast() {}, showLoading() {}, hideLoading() {},
-    enableAlertBeforeUnload() {}, disableAlertBeforeUnload() {}, previewImage(data) { if (data.success) data.success(); }, makePhoneCall() {},
+    previewImage(data) { if (data.success) data.success(); }, makePhoneCall() {},
     env: { USER_DATA_PATH: 'wxfile://usr' },
     getImageInfo(data) { data.success({path:data.src}); },
     getFileSystemManager() { return {copyFile(data) { data.success(); }}; },
@@ -68,6 +68,7 @@ function harness(relative, get = () => ({}), options = {}) {
     const module = { exports: {} };
     runWithDialogs(fs.readFileSync(absolute, 'utf8'), {
       module, exports: module.exports, console, wx, Date, setTimeout, clearTimeout,
+      getApp: () => ({ globalData: { customBarHeight: 64 } }),
       getCurrentPages: () => Array(options.stackLength || 1).fill({}),
       Page: value => { definition = value; }, Component: value => { definition = value; },
       require(request) {

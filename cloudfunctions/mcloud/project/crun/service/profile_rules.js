@@ -1,7 +1,12 @@
 'use strict';
 const config = require('../../../config/config.js');
 const nonempty = (value, max) => typeof value === 'string' && !!value.trim() && value.trim().length <= max;
-const STUDENT_ID_RE = /^\d{12}$/;
+function isValidStudentId(studentId) {
+  if (typeof studentId !== 'string' || !/^(?:\d{8}|\d{10}|\d{12})$/.test(studentId)) return false;
+  const year = Number(studentId.slice(0, 4));
+  const currentYear = new Date().getFullYear();
+  return year >= 2000 && year <= currentYear;
+}
 function formValue(forms, mark) {
   const item = Array.isArray(forms) && forms.find(value => value && value.mark === mark);
   return item ? item.val : '';
@@ -34,8 +39,8 @@ function validationError({ name, mobile, pic, forms }, { existing = false } = {}
   // 已有资料继续按保存时的规则判断完整性，下一次保存时要求填写新格式。
   const validStudentId = existing
     ? studentId === '' || studentId === undefined || /^[A-Za-z0-9]{6,20}$/.test(String(studentId).trim())
-    : typeof studentId === 'string' && STUDENT_ID_RE.test(studentId);
-  if (!validStudentId) return '学号须为12位数字';
+    : isValidStudentId(studentId);
+  if (!validStudentId) return '学号/工号错误';
   const disclaimer = formValue(forms, 'disclaimer');
   if (disclaimer !== '' && disclaimer !== undefined && typeof disclaimer !== 'boolean') return '免责声明状态无效';
   return '';
@@ -60,7 +65,7 @@ function textForAudit({ name, forms }) {
     if (item.mark === 'sex' || item.mark === 'campus') continue;
     if (['commonContactMobile', 'tel', 'tel2'].includes(item.mark) && phone(item.val)) continue;
     if (item.mark === 'disclaimer' && typeof item.val === 'boolean') continue;
-    if (item.mark === 'studentId' && STUDENT_ID_RE.test(String(item.val || '').trim())) continue;
+    if (item.mark === 'studentId' && isValidStudentId(item.val)) continue;
     if (item.mark === 'payPic') {
       const images = Array.isArray(item.val) ? item.val : [item.val];
       if (images.every(value => typeof value === 'string' && /^(?:cloud:\/\/|https?:\/\/)/.test(value))) continue;

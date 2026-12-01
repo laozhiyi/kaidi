@@ -593,7 +593,7 @@ test('both profile save routes validate current fields and retire legacy card da
   }
 });
 
-test('registration and profile edits reject non-twelve-digit student IDs and preserve leading zeros', async () => {
+test('registration and profile edits require 8, 10 or 12 digits and a valid student ID year', async () => {
   const f = await setup({ phoneLoginEnabled: false });
   const passport = f.passport();
   const input = profile();
@@ -602,14 +602,29 @@ test('registration and profile edits reject non-twelve-digit student IDs and pre
   });
   const save = (method, val) => tenant.run(A, () => passport[method]('new-user', withStudentId(val)));
   await tenant.run(A, () => passport.wechatIdentityLogin('new-user'));
-  const invalidIds = ['', '12345678901', '1234567890123', '12345678901A'];
-  for (const val of invalidIds) await assert.rejects(save('register', val), /学号须为12位数字/);
-  assert.equal((await save('register', '012345678901')).token.profileComplete, true);
-  for (const val of invalidIds) await assert.rejects(save('editBase', val), /学号须为12位数字/);
+  const currentYear = new Date().getFullYear();
+  const invalidIds = ['', '19991234', '2024A001', '202400', '2024001', '202400001', '20240000001', '2024000000001', `${currentYear + 1}0001`];
+  const error = { message: '学号/工号错误' };
+  for (const val of invalidIds) await assert.rejects(save('register', val), error);
+  assert.equal((await save('register', '202412301047')).token.profileComplete, true);
+  for (const val of invalidIds) await assert.rejects(save('editBase', val), error);
   const storedId = () => f.row().USER_FORMS.find(item => item.mark === 'studentId').val;
-  assert.equal(storedId(), '012345678901');
-  await save('editBase', '001234567890');
-  assert.equal(storedId(), '001234567890');
+  assert.equal(storedId(), '202412301047');
+  for (const val of ['2000123456', '20240001', `${currentYear}0001`, '202412301047']) {
+    assert.equal((await save('editBase', val)).token.profileComplete, true);
+    assert.equal(storedId(), val);
+  }
+});
+
+test('existing profiles can still log in with a legacy student ID or no student ID', async () => {
+  const f = await setup({ phoneLoginEnabled: false });
+  for (const legacy of ['012345678901', 'S20241234', '']) {
+    const forms = profile().forms.flatMap(item => item.mark !== 'studentId' ? [item] : legacy ? [{ ...item, val: legacy }] : []);
+    await f.putUser({ ...readyUser(), USER_FORMS: forms });
+    const result = await tenant.run(A, () => f.passport().wechatIdentityLogin('new-user'));
+    assert.equal(result.token.profileComplete, true);
+    assert.equal(result.user.USER_FORMS.find(item => item.mark === 'studentId')?.val || '', legacy);
+  }
 });
 
 test('basic mode can update a verified contact number without falsely preserving verification', async () => {
