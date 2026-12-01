@@ -249,7 +249,7 @@ test('profile completion after WeChat login leaves the phone unverified and perm
   assert.equal(f.phoneCalls.length, 0);
   const detail = await tenant.run(A, () => f.passport().getMyDetail('new-user'));
   assert.equal(detail.allowManualRegistration, true);
-  const order = await tenant.run(A, () => new (f.service('mail_service'))().insertMail('new-user', { agreements:{accepted:true,userVersion:'2026-11-27',privacyVersion:'2026-11-27'},forms: f.forms(), requestId: 'manual_publish_0001' }));
+  const order = await tenant.run(A, () => new (f.service('mail_service'))().insertMail('new-user', { agreements:{accepted:true,userVersion:'2026-11-27',privacyVersion:'2026-11-27'},forms: f.forms().map(x=>x.mark==='tel'?{...x,val:mobile}:x), requestId: 'manual_publish_0001' }));
   assert.equal(f.table('mail').get(order._id).MAIL_USER_ID, 'new-user');
 });
 

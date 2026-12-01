@@ -85,7 +85,7 @@
     </view>
    </scroll-view>
    <view class="od-pay-confirm-fee">
-    <text class="od-pay-confirm-fee-label">合计应付{{payConfirmSummary.tipNote ? '（' + payConfirmSummary.tipNote + '）' : ''}}</text>
+    <text class="od-pay-confirm-fee-label">合计应付</text>
     <text class="od-pay-confirm-fee-num">¥{{payConfirmSummary.totalText}}</text>
    </view>
    <view class="od-pay-confirm-actions">

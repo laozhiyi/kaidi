@@ -27,3 +27,18 @@
 .inbox-empty > .icon-notice { display: block; font-size: 64rpx; color: #91b2db; margin: 12rpx 0 24rpx; }
 .inbox-subscribe { margin-top: 20rpx; }
 .inbox-subscribe-title { margin-bottom: 8rpx; font-weight: 600; }
+
+.inbox-overlay { position: fixed; inset: 0; z-index: 1500; display: flex; align-items: center; justify-content: center; padding: 32rpx 24rpx; box-sizing: border-box; }
+.inbox-backdrop { position: absolute; inset: 0; background: rgba(20, 32, 50, .48); }
+.inbox-dialog { position: relative; width: 100%; max-width: 680rpx; max-height: calc(100vh - 64rpx - env(safe-area-inset-bottom)); display: flex; flex-direction: column; overflow: hidden; background: #fff; border-radius: 24rpx; }
+.inbox-dialog-header { flex-shrink: 0; padding: 28rpx 30rpx 22rpx; border-bottom: 1rpx solid #e6ecf5; }
+.inbox-dialog-meta { color: #8392a6; font-size: 22rpx; line-height: 1.5; }
+.inbox-dialog-title { margin-top: 12rpx; color: #24344c; font-size: 32rpx; line-height: 1.5; font-weight: 600; word-break: break-all; }
+.inbox-dialog-scroll { height: 44vh; min-height: 0; flex-shrink: 1; }
+.inbox-dialog-body { padding: 26rpx 30rpx; color: #34445a; font-size: 28rpx; line-height: 1.85; white-space: pre-wrap; word-break: break-all; }
+.inbox-dialog-hint { flex-shrink: 0; padding: 12rpx 30rpx; color: #8a693c; font-size: 24rpx; line-height: 1.6; background: #fff8ed; }
+.inbox-dialog-actions { flex-shrink: 0; display: flex; gap: 18rpx; padding: 22rpx 30rpx; border-top: 1rpx solid #e6ecf5; }
+.inbox-dialog-actions .inbox-dialog-close, .inbox-dialog-actions .inbox-dialog-related { flex: 1; min-width: 0; margin: 0; padding: 18rpx 12rpx; border-radius: 12rpx; font-size: 27rpx; line-height: 1.5; }
+.inbox-dialog-actions .inbox-dialog-close { background: #eff3f8; color: #64778f; }
+.inbox-dialog-actions .inbox-dialog-related { background: #397bc8; color: #fff; }
+.inbox-dialog-actions .inbox-dialog-related[disabled] { background: #e9edf3; color: #8995a5; }

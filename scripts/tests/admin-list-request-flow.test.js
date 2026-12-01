@@ -67,9 +67,8 @@ for (const kind of lists) {
     assert.equal(page.data.error, '');
     assert.equal(page.data.loading, false);
     if (kind.name === 'orders') {
-      assert.equal(page.data.status, 3);
-      assert.equal(page.data.total, rows.filter(row => row.MAIL_STATUS === 3).length);
-      assert.ok(page.data.list.every(row => row.MAIL_STATUS === 3));
+      assert.equal(page.data.status, -1);
+      assert.equal(page.data.total, rows.length);
       await page.bindStatus(tap('-1'));
     }
     assert.equal(page.data.status, -1);
@@ -77,8 +76,7 @@ for (const kind of lists) {
     assert.equal(page.data.list.length, 20);
     assert.equal(page.data.hasMore, true);
     const ordered = rows.slice().sort((a, b) =>
-      (kind.name === 'orders' ? Number(b.MAIL_STATUS === 3) - Number(a.MAIL_STATUS === 3) : 0)
-      || rows.indexOf(b) - rows.indexOf(a));
+      rows.indexOf(b) - rows.indexOf(a));
     assert.deepEqual(Array.from(page.data.list, row => row._id), ordered.slice(0, 20).map(row => row._id));
     await page.bindMore();
     assert.equal(page.data.page, 2);
@@ -124,7 +122,7 @@ for (const kind of lists) {
 
   test(kind.name + ' rejects invalid filters and pagination without querying records', async () => {
     const f = listFixture();
-    for (const status of [-2, kind.invalidStatus, 1000, 0.5, '0.5', 'all', '', '  ', true, false, [], {}]) {
+    for (const status of [kind.name==='orders'?-4:-2, kind.invalidStatus, 1000, 0.5, '0.5', 'all', '', '  ', true, false, [], {}]) {
       await assert.rejects(f.request(kind.route, { page: 1, status }), undefined, 'status=' + JSON.stringify(status));
     }
     for (const page of [-1, 0, 501, 1.5]) await assert.rejects(f.request(kind.route, { page, status: -1 }));
@@ -137,4 +135,24 @@ test('all-status order and feedback queries still require an administrator sessi
   f.deny();
   for (const kind of lists) await assert.rejects(f.request(kind.route, { page: 1, status: -1 }), /管理员/);
   assert.equal(f.queries, 0);
+});
+
+test('后台首页跳转条件经真实控制器查询，统计数量与今日/进行中/超时列表一致',async()=>{
+ const f=listFixture(),svc=new (f.load('operations_service.js'))();
+ const now=Date.now(),today=Math.floor((now+8*3600000)/86400000)*86400000-8*3600000,day=new Date(today+8*3600000).toISOString().slice(0,10);
+ const rows=[['unpaid',-1,today,today],['wait',0,today,today],['accepted',1,today-1,0],['picked',4,today,0],['confirm',2,today,0],['exception',3,today,0],['done',9,today-1,today],['old-done',9,today-1,today-1],['cancel',99,today,0]];
+ for(const [id,state,created,completed]of rows)f.table('mail').set(id,{_id:id,_pid:'crun',MAIL_STATUS:state,MAIL_ADD_TIME:created,MAIL_OVER_TIME:completed,MAIL_DUE_TIME:state===1||state===4?now-1000:0,MAIL_OBJ:{price:1}});
+ f.table('mail').set('deleted',{_id:'deleted',_pid:'crun',MAIL_STATUS:0,MAIL_ADD_TIME:today,MAIL_ADMIN_DELETED:true});
+ f.user('pending',{USER_STATUS:0});f.user('disabled',{USER_STATUS:9});f.user('incomplete',{USER_STATUS:0,USER_PROFILE_COMPLETE:false});
+ const overview=await svc.overview();assert.equal(overview.users,f.table('user').size);
+ const ui=f.page('index/home/admin_home.js');ui.page.setData({overview});
+ for(const [entry,expected]of [[{key:'orders',range:'today_created'},overview.todayOrders],[{key:'orders',status:9,range:'today_completed'},overview.todayCompleted],[{key:'orders',status:-2},overview.waiting+overview.delivering+overview.confirming+overview.exceptions],[{key:'orders',overdue:true},overview.overdue],[{key:'orders',status:-1},overview.total],[{key:'orders',status:-3},overview.unpaid]]){
+  ui.page.bindNavigate({currentTarget:{dataset:entry}});const url=new URL(ui.navigation.at(-1).url,'https://local.invalid'),options=Object.fromEntries(url.searchParams);
+  const target=f.page('orders/list/admin_order_list.js');await target.page.onLoad(options);assert.equal(target.page.data.error,'');assert.equal(target.page.data.total,expected,JSON.stringify(entry));
+ }
+ const before=await f.request('admin/operations_orders',{status:-1,range:'today_created',date:day,sort:'recent'});
+ f.table('mail').set('next-day',{_id:'next-day',_pid:'crun',MAIL_STATUS:0,MAIL_ADD_TIME:today+86400000});
+ assert.equal((await f.request('admin/operations_orders',{status:-1,range:'today_created',date:day})).total,before.total);
+ await assert.rejects(f.request('admin/operations_orders',{status:-1,range:'invalid'}),/范围/);
+ await assert.rejects(f.request('admin/operations_orders',{status:-1,range:'today_created',date:'2026-02-30'}),/日期/);
 });

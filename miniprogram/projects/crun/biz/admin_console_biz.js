@@ -35,6 +35,11 @@ function url(key, params = {}) {
   const query = Object.keys(params).filter(k => params[k] !== undefined && params[k] !== '').map(k => encodeURIComponent(k) + '=' + encodeURIComponent(params[k])).join('&');
   return ROUTES[key] + (query ? '?' + query : '');
 }
+function filterStatus(value, statuses, fallback = -1) {
+  if (value === undefined || value === null || String(value).trim() === '') return fallback;
+  const status = Number(value);
+  return statuses.some(item => item.value === status) ? status : fallback;
+}
 function go(key, params, replace = false) {
   return wx[replace ? 'redirectTo' : 'navigateTo']({ url: url(key, params), fail: Ops.error });
 }
@@ -78,7 +83,7 @@ function time(value, short = false) {
 }
 const STATUS = { 0: '待接单', 1: '已接单', 4: '已取件', 2: '待收货', 3: '异常处理中', 9: '已完成', 99: '已取消' };
 const TONES = { 0: 'amber', 1: 'blue', 4: 'blue', 2: 'amber', 3: 'red', 9: 'green', 99: 'muted' };
-const ACTIONS = { publish: '发布订单', edit: '修改订单', modify: '修改订单信息', modify_propose: '申请跨驿站改址', modify_agree: '同意跨驿站改址', modify_reject: '不同意改址并释放', release: '释放订单', accept: '接取订单', pickup: '确认取件', deliver: '提交送达凭证', update_proof: '更新送达凭证', price_propose: '骑手申请调价', price_respond: '发布人处理调价', price_paid: '发布人完成补差价', complete: '确认完成', confirm: '确认收货', cancel: '取消订单', exception: '上报异常', hold: '管理员介入', resume: '恢复配送', resolve: '处理异常', resolve_resume: '恢复配送', resolve_cancel: '取消订单', resolve_complete: '确认完成', expire: '订单到期关闭', overdue: '发送超时提醒', overdue_reason: '骑手提交超时说明', overdue_penalty: '超时信誉分核验', media_purge: '清理凭证' };
+const ACTIONS = { publish: '发布订单', edit: '修改订单', modify: '修改订单信息', modify_propose: '申请修改订单', modify_agree: '同意修改订单', modify_reject: '不同意订单修改', release: '释放订单', accept: '接取订单', pickup: '确认取件', deliver: '提交送达凭证', update_proof: '更新送达凭证', price_propose: '骑手申请调价', price_respond: '发布人处理调价', price_paid: '发布人完成补差价', complete: '确认完成', confirm: '确认收货', cancel: '取消订单', exception: '上报异常', hold: '管理员介入', resume: '恢复配送', resolve: '处理异常', resolve_resume: '恢复配送', resolve_cancel: '取消订单', resolve_complete: '确认完成', expire: '订单到期关闭', overdue: '发送超时提醒', overdue_reason: '骑手提交超时说明', overdue_penalty: '超时信誉分核验', media_purge: '清理凭证' };
 function order(row) {
   const obj = row.MAIL_OBJ || {};
   const progress = MailUI.progress(row);
@@ -265,7 +270,7 @@ function confirm(title, content) {
 }
 function summary(data) {
   const total = Number(data.total || 0);
-  const states = [['待接单', 'waiting', 0, 'amber'], ['已接单', 'accepted', 1, 'blue'], ['已取件', 'picked', 4, 'blue'], ['待收货', 'confirming', 2, 'amber'], ['异常中', 'exceptions', 3, 'red'], ['已完成', 'completed', 9, 'green'], ['已取消', 'cancelled', 99, 'muted']];
+  const states = [['待支付', 'unpaid', -3, 'muted'], ['待接单', 'waiting', 0, 'amber'], ['已接单', 'accepted', 1, 'blue'], ['已取件', 'picked', 4, 'blue'], ['待收货', 'confirming', 2, 'amber'], ['异常中', 'exceptions', 3, 'red'], ['已完成', 'completed', 9, 'green'], ['已取消', 'cancelled', 99, 'muted']];
   const rows = states.map(([label, key, status, tone]) => ({ label, key, status, tone, value: Number(data[key] || 0), percent: total ? Math.round(Number(data[key] || 0) / total * 1000) / 10 : 0 }));
   return { ...data, rows, active: Number(data.waiting || 0) + Number(data.delivering || 0) + Number(data.confirming || 0) + Number(data.exceptions || 0), completionRate: total ? (Number(data.completed || 0) / total * 100).toFixed(1) : '0.0', updatedText: time(Date.now()) };
 }
@@ -278,4 +283,4 @@ function canManageRole(role) { return Admin.canManageRole(String(role || '')); }
 /** 能否把账号设成该角色，空串表示取消后台权限 */
 function canGrantRole(role) { return Admin.canGrantRole(String(role || '')); }
 
-module.exports = { ROUTES, url, go, back, authorize, start, hide, showList, time, order, feedback, user, userProfile, message, loadList, openDetail, changed, confirm, summary, adminRole, clearAdminToken, canManageRole, canGrantRole };
+module.exports = { ROUTES, url, filterStatus, go, back, authorize, start, hide, showList, time, order, feedback, user, userProfile, message, loadList, openDetail, changed, confirm, summary, adminRole, clearAdminToken, canManageRole, canGrantRole };

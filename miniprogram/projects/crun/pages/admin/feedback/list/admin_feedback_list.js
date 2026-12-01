@@ -4,8 +4,7 @@ Page({
     statuses: [{ value: -1, label: '全部反馈' }, { value: 0, label: '待处理' }, { value: 1, label: '已处理' }, { value: 2, label: '不予处理' }] },
   onLoad(options = {}) {
     if (!UI.start(this)) return;
-    const status = Number(options.status);
-    this.setData({ status: this.data.statuses.some(item => item.value === status) ? status : -1 });
+    this.setData({ status: UI.filterStatus(options.status, this.data.statuses) });
     return this.load();
   },
   onShow() { if (this.data.isAdmin) return UI.showList(this); },

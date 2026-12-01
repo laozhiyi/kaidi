@@ -36,7 +36,7 @@ class MailController extends Base {
  async releaseMail() {return this._action('releaseMail',{note:'must|string|min:1|max:300'},true);}
  async respondModify() {return this._action('respondModify',{decision:'must|string|max:10'});}
  async modifyMail() {
-  const input=this._input({packages:'array',code:'string|max:500',img:'array',address1:'string|max:100',address2:'string|max:200',addressPhase:'string|max:30',poster:'string|max:30',tel:'string|max:11',tel2:'string|max:100',desc:'string|max:500'});
+  const input=this._input({packages:'array',code:'string|max:500',img:'array',address1:'string|max:100',address2:'string|max:200',addressPhase:'string|max:30',poster:'string|max:30',tel:'string|max:11',tel2:'string|max:100',desc:'string|max:500',riderGender:'string|max:10',upstairs:'bool',formEnd:'string|max:60',releaseEndAt:'string|max:30'});
   const svc=new MailService();
   const replay=await svc.replayRequest(this._userId,'modify',input); if(replay)return replay;
   input._sourceFingerprint=store.key(input);

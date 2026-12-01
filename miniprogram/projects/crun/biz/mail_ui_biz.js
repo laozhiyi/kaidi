@@ -183,16 +183,16 @@ function modifyRequest(mail) {
  let tone = '', title = '', note = '';
  if (pending) {
   tone = 'pending';
-  title = mail.myaccept ? '发布者申请跨驿站改址' : '跨驿站改址等待骑手确认';
-  note = mail.myaccept ? '该修改不在同一个驿站，同意后继续履约，不同意将自动释放订单' : '已通知骑手，若骑手不同意将自动释放订单回到待接单';
+  title = mail.myaccept ? '发布者申请修改订单' : '订单修改等待骑手确认';
+  note = mail.myaccept ? '同意后按新要求配送；不同意则释放，已过接单截止则取消退款' : '确认前仍按原要求执行，并暂停取件；拒绝则释放，接单截止已过则取消退款';
  } else if (req.status === 'agreed') {
-  tone = 'agreed'; title = '骑手已同意跨驿站改址'; note = req.summary || '订单已按新地址继续履约';
+  tone = 'agreed'; title = '骑手已同意修改订单'; note = req.summary || '订单已按新要求继续履约';
  } else if (req.status === 'rejected') {
-  tone = 'rejected'; title = '骑手未同意改址，订单已释放'; note = req.summary || '订单已按新地址恢复待接单';
+  tone = 'rejected'; title = status === 99 ? '骑手未同意修改，订单已过期取消' : '骑手未同意修改，订单已释放'; note = status === 99 ? '接单截止时间已过，已付款项将申请原路退回' : (req.summary || '订单已按新要求恢复待接单');
  } else if (req.status === 'withdrawn') {
-  tone = 'withdrawn'; title = '跨驿站改址申请已撤回'; note = '订单状态已变化';
+  tone = 'withdrawn'; title = '订单修改申请已撤回'; note = '订单状态已变化';
  }
- return { visible: !!tone, pending, tone, title, note, summary: req.summary || '', oldPickup: req.oldPickup || '', newPickup: req.newPickup || '', canRespond: pending && !!mail.myaccept };
+ return { visible: !!tone, pending, tone, title, note, summary: req.summary || '', oldPickup: req.oldPickup || '', newPickup: req.newPickup || '', timeChanged: !!req.timeChanged, oldExpect: expectSpan({MAIL_EXPECT_START:req.oldExpectStart,MAIL_EXPECT_TIME:req.oldExpectTime}) || '未设置', newExpect: expectSpan({MAIL_EXPECT_START:req.newExpectStart,MAIL_EXPECT_TIME:req.newExpectTime}) || '未设置', canRespond: pending && !!mail.myaccept };
 }
 // 订单结束后 10 天清理凭证：已清理显示日期，已结束未清理显示预告，其余状态不显示。
 // 平台抽成：在线支付订单完成后骑手实得跑腿费的 90%（按分向下取整），与云端结算一致。
@@ -257,7 +257,7 @@ function detail(mail, now = Date.now()) {
  else if (participant && status === 9) { primary = 'done'; primaryLabel = mail.mypost ? '已收货' : mail.myaccept ? '已送达' : '订单已完成'; }
  else if (canResolveException) { primary = 'resolve_exception'; primaryLabel = '处理异常订单'; }
  else if (phone) { primary = 'contact'; primaryLabel = mail.mypost ? '联系骑手' : '联系发布者'; }
- const actions = { overdue: '已超过预计送达时间', overdue_reason: '骑手提交超时说明', overdue_penalty: '超时信誉分核验', archive: '订单已归档', expire: '已超过接单截止时间', hold: '管理员已介入', resume: '配送已恢复', admin_cancel: '管理员已取消订单', admin_finish: '管理员已完结订单', publish: '订单已发布', accept: '骑手已接单', pickup: '骑手已取件，开始配送', edit: '订单信息已更新', modify: '发布者已修改订单信息', modify_propose: '发布者申请跨驿站改址', modify_agree: '骑手同意跨驿站改址', modify_reject: '骑手未同意改址，订单已释放', release: '订单已释放回待接单', deliver: '骑手已提交送达凭证', update_proof: '骑手已更新送达凭证', price_propose: '骑手申请调整费用', price_respond: '发布人已处理调价申请', price_paid: '发布人已完成补差价', finish: '已确认收货', confirm: '已确认收货', cancel: '订单已取消', exception: '已提交配送异常', resolve: '异常处理已更新', resolve_exception: '异常申请人已处理', media_purge: '凭证照片和视频已清理' };
+ const actions = { overdue: '已超过预计送达时间', overdue_reason: '骑手提交超时说明', overdue_penalty: '超时信誉分核验', archive: '订单已归档', expire: '已超过接单截止时间', hold: '管理员已介入', resume: '配送已恢复', admin_cancel: '管理员已取消订单', admin_finish: '管理员已完结订单', publish: '订单已发布', accept: '骑手已接单', pickup: '骑手已取件，开始配送', edit: '订单信息已更新', modify: '发布者已修改订单信息', modify_propose: '发布者申请修改订单', modify_agree: '骑手同意跨驿站改址', modify_reject: '骑手未同意订单修改', release: '订单已释放回待接单', deliver: '骑手已提交送达凭证', update_proof: '骑手已更新送达凭证', price_propose: '骑手申请调整费用', price_respond: '发布人已处理调价申请', price_paid: '发布人已完成补差价', finish: '已确认收货', confirm: '已确认收货', cancel: '订单已取消', exception: '已提交配送异常', resolve: '异常处理已更新', resolve_exception: '异常申请人已处理', media_purge: '凭证照片和视频已清理' };
  const history = mail.mypost && Array.isArray(mail.MAIL_HISTORY) ? mail.MAIL_HISTORY.filter(x => x && typeof x === 'object').map((x, i) => ({
   id: x.id || String(i), title: actions[x.action] || '订单状态已更新', note: x.note || '',
   actor: x.actor === 'admin' ? '管理员' : x.actor === 'poster' ? '发布者' : x.actor === 'rider' ? '骑手' : '系统', time: time(x.at) || '时间待确认'
@@ -277,6 +277,7 @@ function detail(mail, now = Date.now()) {
   count: packages.reduce((sum, x) => sum + x.count, 0) || Number(obj.num) || 1,
   role: mail.mypost ? '我的发布' : mail.myaccept ? '我的接单' : '订单详情',
   step: orderProgress.step, showProgress: orderProgress.visible, steps: orderProgress.steps, deliveryAddress: Address.formatOrderAddress(mail),
+  secondaryContact: participant && mail.myaccept && !contactHidden && status !== 2 ? String(obj.tel2 || '').trim() : '',
   phone: phone || '', phoneDisplay: maskPhone(phone), contactName: contactName || (mail.mypost ? (status === 0 && !expired ? '等待骑手接单' : '暂无骑手信息') : '发布者'), contactRole: mail.mypost ? '接单骑手' : '订单发布者',
   createdAt: time(mail.MAIL_ADD_TIME), endAt: time(mail.MAIL_END_TIME) || time(mail.end2), expectAt: expectSpan(mail), deliveredAt: time(mail.MAIL_DELIVERED_TIME),
   requirementText: requirementText(mail), commission: commission(mail), mediaPurge: mediaPurgeNotice(mail), priceAdjust: priceAdjust(mail), modifyRequest: modifyRequest(mail), tipText: serviceType === 'take' && Number(obj.tip) > 0 ? '含上楼费 ¥' + Number(obj.tip) : '',

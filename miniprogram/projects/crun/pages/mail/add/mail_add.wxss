@@ -138,6 +138,8 @@
 .publish-page .pub-total-price .pub-text { font-size: 27rpx; margin-right: 5rpx; }
 .publish-page .pub-submit { display: flex; align-items: center; justify-content: center; width: 332rpx; height: 92rpx; padding: 0 22rpx; font-size: 30rpx; font-weight: 600; line-height: 1.2; color: #24344c; background: #f0f2f5; border: 1rpx solid #dfe4eb; border-radius: 18rpx; box-shadow: none; }
 .publish-page .pub-submit .pub-text { font-size: 24rpx; margin-left: 16rpx; }
+.publish-page .pub-submit { flex-shrink:0; box-sizing:border-box; white-space:nowrap; }
+.publish-page .pub-submit-note { margin-top:4rpx; font-size:20rpx; line-height:1.4; color:#8492a6; }
 .publish-page .pub-submit-hover { background: #e5e9ef; }
 .publish-page .pub-submit.pub-disabled { background: #f5f6f8; border-color: #edf0f4; color: #a6afbd; box-shadow: none; }
 .publish-page .pub-inline-error { display: flex; justify-content: space-between; padding: 24rpx; font-size: 24rpx; color: #af753e; background: #fff3e7; border-radius: 18rpx; margin-bottom: 24rpx; }
@@ -242,7 +244,9 @@
 .publish-page .pub-cutoff-label { display:flex; flex-direction:column; width:100%; margin-bottom:18rpx; }
 .publish-page .pub-cutoff-label > .pub-text { font-size:27rpx; }
 .publish-page .pub-cutoff-label .pub-caption { margin-top:6rpx; line-height:1.6; }
-.publish-page .pub-cutoff-row endtime-picker { display:block; width:100%; }
+.publish-page .pub-cutoff-row .pub-endtime-picker { display:block; width:100%; }
+.publish-page .pub-deadline-picker { display:block; width:100%; margin:16rpx 0; }
+.publish-page .pub-deadline + .pub-cutoff-inline { margin-top:24rpx; padding-top:24rpx; border-top:1rpx solid #edf1f6; }
 .publish-page .pub-deadline .pub-option-label { margin-bottom:18rpx; }
 .publish-page .pub-sheet-mask { z-index:20000; }
 /* 每件包裹信息：标题与「1 元起步」同行，说明另起一行；价格框带 ¥ 前缀，金额加粗 */
@@ -260,3 +264,7 @@
 .form-guide-invalid { position:relative; outline:2rpx solid #c84747; outline-offset:4rpx; border-radius:8rpx; }
 .form-guide-message { display:block; width:100%; flex-basis:100%; box-sizing:border-box; color:#b33737; background:#fff5f4; font-size:24rpx; line-height:1.6; padding:12rpx; margin:8rpx 0; }
 .profile-field.form-guide-invalid,.profile-choice-field.form-guide-invalid,.profile-campus-control.form-guide-invalid,.settlement-agreement.form-guide-invalid { flex-wrap:wrap; }
+
+.publish-page .pub-input-box.pub-input-readonly { background: #edeff2; border-color: #e0e4e9; }
+.publish-page .pub-input-readonly .pub-input { color: #8b929d; -webkit-text-fill-color: #8b929d; }
+.publish-page .pub-readonly-hint { margin-top: 10rpx; color: #8b929d; font-size: 23rpx; line-height: 1.5; }

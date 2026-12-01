@@ -4,8 +4,7 @@ Page({
     statuses: [{ value: -1, label: '全部用户' }, { value: 0, label: '待审核' }, { value: 1, label: '正常' }, { value: 8, label: '审核未过' }, { value: 9, label: '已停用' }, { value: -2, label: '未完善资料' }] },
   onLoad(options = {}) {
     if (!UI.start(this)) return;
-    const status = Number(options.status);
-    this.setData({ status: this.data.statuses.some(item => item.value === status) ? status : -1 });
+    this.setData({ status: UI.filterStatus(options.status, this.data.statuses) });
     return this.load();
   },
   onShow() { if (this.data.isAdmin) return UI.showList(this); },

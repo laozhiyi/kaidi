@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { harness, makeProfile, copy, event, flush } = require('../test-support/mail-form-harness.cjs');
+const Deadline = require('../../miniprogram/projects/crun/biz/deadline_biz.js');
 const value = (list, mark) => list.find(item => item.mark === mark).val;
 const formWxml = fs.readFileSync(path.join(__dirname, '../../miniprogram/projects/crun/pages/mail/add/mail_add.wxml'), 'utf8');
 const fieldsWxml = fs.readFileSync(path.join(__dirname, '../../miniprogram/projects/crun/pages/mail/add/business_order_fields.wxml'), 'utf8');
@@ -45,7 +46,7 @@ for (const embedded of [false, true]) {
     assert.equal(h.page.data.mailValues.address2, '一期 2栋202室');
     assert.equal(value(h.engine.data.fields, 'address2'), '一期 2栋202室');
     assert.equal(value(h.engine.data.fields, 'poster'), '联系人');
-    assert.equal(value(h.engine.data.fields, 'tel'), '13900000000');
+    assert.equal(value(h.engine.data.fields, 'tel'), '13800000000');
     assert.deepEqual(copy(value(h.engine.data.fields, 'img')), []);
     assert.deepEqual(h.errors, []);
   });
@@ -148,6 +149,51 @@ async function submitTake(h) {
   return h.commands.at(-1).params.forms;
 }
 
+for (const embedded of [false, true]) test('delivery expectation survives submission alongside cutoff: embedded=' + embedded, async () => {
+  const h = harness({ embedded });await h.start();
+  const now = Date.now(), range = Deadline.format(now + 2 * 3600000) + ' ~ ' + Deadline.format(now + 3 * 3600000);
+  h.page.bindEndSelect({detail:range});
+  const cutoff = Deadline.format(Deadline.parse(range.split(' ~ ')[1]) - 10 * Deadline.MINUTE);
+  assert.equal(h.page.data.endAtInput,cutoff);
+  const forms = await submitTake(h);
+  assert.equal(value(forms,'formEnd'),range);assert.equal(value(forms,'endAt'),cutoff);
+});
+
+test('selecting an expectation preserves an explicit cutoff and rejects a conflicting later cutoff', async () => {
+  const h = harness();await h.start();
+  const now=Date.now(),cutoff=Deadline.format(now+2*3600000);
+  h.page.bindEndAtSelect({detail:cutoff});
+  const range=Deadline.format(now+3*3600000)+' ~ '+Deadline.format(now+4*3600000);
+  h.page.bindEndSelect({detail:range});assert.equal(h.page.data.endAtInput,cutoff);
+  await submitTake(h);
+  h.page.setData({formEnd:range,endAtInput:Deadline.format(now+5*3600000)});
+  assert.throws(()=>h.page._validateVisibleFields(),/接单截止时间不能晚于最晚送达时间/);
+});
+
+test('an existing order restores its delivery expectation instead of clearing it', async () => {
+  const start=Date.now()+2*3600000,end=start+3600000;
+  const h=harness({mail:{_id:'old',MAIL_STATUS:0,mypost:true,MAIL_CATE_ID:1,MAIL_FORMS:[],MAIL_EXPECT_START:start,MAIL_EXPECT_TIME:end,
+    MAIL_OBJ:{address2:'一期101',poster:'同学',tel:'13700000000',small:1,price:1.5}}});
+  await h.start();assert.equal(h.page.data.formEnd,Deadline.format(start)+' ~ '+Deadline.format(end));
+});
+
+for(const state of [1,4])test('accepted modification locks gender and submits upstairs and expectation while keeping the paid amount: state='+state,async()=>{
+ const h=harness({mode:'modify',mail:{_id:'accepted',MAIL_STATUS:state,mypost:true,MAIL_CATE_ID:1,MAIL_TOTAL_FEE:250,MAIL_PAYMENT_MODE:'adapay',MAIL_FORMS:[],
+  MAIL_OBJ:{serviceType:'take',address1:'一期 · 菜鸟驿站',address2:'一期101',poster:'同学',tel:'13700000000',small:1,price:2.5,riderGender:'any',upstairs:false,
+   packages:[{type:'small',price:2.5,pickupPoint:'一期 · 菜鸟驿站',code:'12-34',images:[]}]}}});
+ await h.start();assert.equal(h.page.data.modifyMode,true);
+ const amount=h.page.data.payTotal,cutoff=h.page.data.endAtInput;
+ h.page.bindRiderGenderTap({currentTarget:{dataset:{value:'male'}}});
+ h.page.bindUpstairsTap({currentTarget:{dataset:{value:'true'}}});
+ const now=Date.now(),formEnd=Deadline.format(now+3600000)+' ~ '+Deadline.format(now+2*3600000);
+ h.page.bindEndSelect({detail:formEnd});
+ assert.equal(h.page.data.payTotal,amount);assert.equal(h.page.data.endAtInput,cutoff);
+ await h.page.bindFormSubmit();
+ assert.equal(h.commands.at(-1).route,'mail/modify');
+ assert.equal(h.page.data.riderGender,'any');assert.equal(h.commands.at(-1).params.riderGender,undefined);assert.equal(h.commands.at(-1).params.upstairs,true);assert.equal(h.commands.at(-1).params.formEnd,state===4?undefined:formEnd);
+ assert.equal(h.page.data.modifyNeedsConfirmation,state===1);
+});
+
 test('delivery requirements start at defaults, are editable and submit with take orders', async () => {
   const h = harness(); await h.start();
   assert.equal(h.page.data.riderGender, 'any');
@@ -166,6 +212,18 @@ test('delivery requirements start at defaults, are editable and submit with take
   assert.equal(forms.filter(field => field.mark === 'upstairs').length, 1);
   assert.equal(value(forms, 'riderGender'), 'female');
   assert.equal(value(forms, 'upstairs'), true);
+});
+
+test('paid pre-acceptance edit allows upstairs toggles while preserving original paid fees',async()=>{
+ const h=harness({mail:{_id:'paid-waiting',MAIL_STATUS:0,mypost:true,MAIL_CATE_ID:1,MAIL_TOTAL_FEE:400,MAIL_PAYMENT_MODE:'adapay',MAIL_FORMS:[],
+  MAIL_OBJ:{serviceType:'take',address1:'一期 · 菜鸟驿站',address2:'一期101',poster:'同学',tel:'13700000000',small:1,price:4,tip:2,upstairs:true,
+   packages:[{type:'small',price:2,pickupPoint:'一期 · 菜鸟驿站',code:'12-34',images:[]}]}}});
+ await h.start();assert.equal(h.page.data.lockPricing,true);assert.equal(h.page.data.modifyMode,false);
+ const total=h.page.data.payTotal;
+ for(const value of ['false','true','false']){
+  h.page.bindUpstairsTap({currentTarget:{dataset:{value}}});assert.equal(h.page.data.upstairs,value==='true');assert.equal(h.page.data.payTotal,total);assert.equal(h.page.data.tip,2);
+ }
+ await h.page.bindFormSubmit();assert.equal(h.commands.at(-1).route,'mail/edit');assert.equal(value(h.commands.at(-1).params.forms,'upstairs'),false);
 });
 
 test('delivery requirements render and submit only for take orders', async () => {
@@ -337,40 +395,21 @@ test('size hints and the size guide are never submitted', async () => {
   assert.ok(value(forms, 'packages').every(row => !Object.prototype.hasOwnProperty.call(row, 'hint')));
 });
 
-test('上楼费只在需要送上楼时出现：加进合计、校验输入，没选送上楼时清零', async () => {
+test('暂停上楼费后，选择送上楼不增加费用，旧输入事件也不会新增收费', async () => {
   const h = harness(); await h.start();
-  assert.equal(h.page.data.tip, 0); assert.equal(h.page.data.tipInput, '');
-  const tipInput = text => h.page.bindTipInput({ detail: { value: text } });
-  const upstairs = value => h.page.bindUpstairsTap({ currentTarget: { dataset: { value } } });
   h.page.bindPackageTap({ currentTarget: { dataset: { index: 0, step: 1 } } });
   const base = Number(h.page.data.totalFee);
-  // 没选送上楼时填了金额也不计入合计，切换后清空。
-  tipInput('2.5');
+  h.page.bindUpstairsTap({ currentTarget: { dataset: { value: 'true' } } });
+  h.page.bindTipInput({ detail: { value: '3' } });
+  assert.equal(h.page.data.tip, 0);
+  assert.equal(h.page.data.tipInput, '');
   assert.equal(h.page.data.payTotal, base.toFixed(2));
-  upstairs('true');
-  tipInput('2.5');
-  assert.equal(h.page.data.tip, 2.5); assert.equal(h.page.data.tipError, '');
-  assert.equal(h.page.data.payTotal, (base + 2.5).toFixed(2));
-  assert.equal(h.page.data.totalFee, base.toFixed(2), 'package total stays separate from the upstairs fee');
-  for (const bad of ['25', '1.234', 'abc']) {
-    tipInput(bad);
-    assert.equal(h.page.data.tip, 0); assert.match(h.page.data.tipError, /0至20元/);
-    assert.equal(h.page.data.payTotal, base.toFixed(2));
-  }
-  tipInput('');
-  assert.equal(h.page.data.tipError, ''); assert.equal(h.page.data.tip, 0);
-  tipInput('3');
-  // 改回不需要送上楼：上楼费与输入一起清零。
-  upstairs('false');
-  assert.equal(h.page.data.tip, 0); assert.equal(h.page.data.tipInput, '');
-  assert.equal(h.page.data.payTotal, base.toFixed(2));
-  upstairs('true');
-  tipInput('3');
   const forms = await submitTake(h);
   assert.deepEqual(h.errors, []);
-  assert.equal(value(forms, 'tip'), '3.00');
   assert.equal(value(forms, 'upstairs'), true);
-  assert.equal(forms.filter(field => field.mark === 'tip').length, 1);
+  assert.equal(value(forms, 'tip'), '0');
+  assert.doesNotMatch(formWxml, /上楼费|bindTipInput|guide-tip/);
+  assert.doesNotMatch(fieldsWxml, /含上楼费/);
 });
 
 test('没选送上楼时提交的上楼费为 0', async () => {
@@ -379,4 +418,19 @@ test('没选送上楼时提交的上楼费为 0', async () => {
   assert.deepEqual(h.errors, []);
   assert.equal(value(forms, 'upstairs'), false);
   assert.equal(value(forms, 'tip'), '0');
+});
+
+for (const editing of [false, true]) test('注册手机号不受手动输入和常用联系人覆盖: editing=' + editing, async () => {
+  const mail = editing ? { _id: 'phone-order', mypost: true, MAIL_STATUS: 0, MAIL_PAYMENT_MODE: 'adapay', MAIL_OBJ: { serviceType: 'take', small: 1, price: 2, tel: '13700000000' }, MAIL_FORMS: [] } : undefined;
+  const h = harness({ mail }); await h.start();
+  assert.equal(h.page.data.mailValues.tel, '13800000000');
+  h.page.bindMailInput(event('tel', '13600000000'));
+  h.page.bindChooseProfileContact();
+  h.page.bindSelectProfileContact({ currentTarget: { dataset: { index: 0 } } });
+  h.page.bindConfirmProfilePicker();
+  assert.equal(h.page.data.mailValues.tel, '13800000000');
+  assert.equal(value(h.engine.getForms(), 'tel'), '13800000000');
+  assert.equal(h.page.data.mailValues.poster, '联系人');
+  h.page.bindMailInput(event('tel2', '备用微信'));
+  assert.equal(h.page.data.mailValues.tel2, '备用微信');
 });

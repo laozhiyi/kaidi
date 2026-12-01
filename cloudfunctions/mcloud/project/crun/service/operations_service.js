@@ -64,16 +64,26 @@ class OperationsService extends Base {
  async orders(page, status, options = {}) {
   const db = store.database(), where = { MAIL_ADMIN_DELETED: db.command.neq(true) };
   if (status !== undefined && status !== -1) {
-   if (![0, 1, 2, 3, 4, 9, 99].includes(status)) this.AppError('状态无效');
-   where.MAIL_STATUS = status;
+   if (![-3, -2, 0, 1, 2, 3, 4, 9, 99].includes(status)) this.AppError('状态无效');
+   where.MAIL_STATUS = status === -2 ? db.command.in([0,1,2,3,4]) : status === -3 ? -1 : status;
   }
   if (options.campus) where['MAIL_OBJ.campus'] = rules.text(options.campus, '校区', 30, true);
-  const sorts = { recent: ['MAIL_ADD_TIME', 'desc'], oldest: ['MAIL_ADD_TIME', 'asc'], price_high: ['MAIL_OBJ.price', 'desc'], price_low: ['MAIL_OBJ.price', 'asc'] };
+  const sorts = { recent: ['MAIL_ADD_TIME', 'desc'], oldest: ['MAIL_ADD_TIME', 'asc'], price_high: ['MAIL_OBJ.price', 'desc'], price_low: ['MAIL_OBJ.price', 'asc'], exceptions_first: ['MAIL_ADD_TIME','desc'] };
   if (options.sort && !Object.prototype.hasOwnProperty.call(sorts, options.sort)) this.AppError('排序方式无效');
   if (options.overdue !== undefined && typeof options.overdue !== 'boolean') this.AppError('超时筛选无效');
   const [sortField, direction] = sorts[options.sort || 'recent'];
   const conditions = options.overdue ? [{ MAIL_STATUS: db.command.in([1, 3, 4]) }, { MAIL_DUE_TIME: db.command.gt(0) }, { MAIL_DUE_TIME: db.command.lt(Date.now()) }] : [];
-  const result = await this.list('mail', where, page, 'MAIL_ADD_TIME', 20, { sortField, direction, conditions, exceptionsFirst: status === undefined || status === -1, search: options.search, searchFields: ['MAIL_ID', 'MAIL_OBJ.title'] });
+  const range = options.range || 'all';
+  if (!['all','today_created','today_completed'].includes(range)) this.AppError('日期筛选范围无效');
+  if (range !== 'all') {
+   const day = options.date || new Date(Date.now()+8*3600000).toISOString().slice(0,10);
+   const start = rules.wallTime(day+' 00:00');
+   if (!Number.isFinite(start)) this.AppError('筛选日期无效');
+   const field = range === 'today_created' ? 'MAIL_ADD_TIME' : 'MAIL_OVER_TIME';
+   conditions.push({[field]:db.command.gte(start)},{[field]:db.command.lt(start+86400000)});
+   if (range === 'today_completed') conditions.push({MAIL_STATUS:9});
+  }
+  const result = await this.list('mail', where, page, 'MAIL_ADD_TIME', 20, { sortField, direction, conditions, exceptionsFirst: (status === undefined || status === -1 || status === -2) && (!options.sort || options.sort === 'exceptions_first'), search: options.search, searchFields: ['MAIL_ID', 'MAIL_OBJ.title'] });
   result.list = result.list.map(row => rules.project(row, ''));
   return result;
  }
@@ -97,16 +107,16 @@ class OperationsService extends Base {
    return result.total;
   };
   const now = Date.now(), today = Math.floor((now + 8 * 3600000) / 86400000) * 86400000 - 8 * 3600000;
-  const [waiting, accepted, picked, confirming, exceptions, completed, cancelled, complaints, failedNotifications, users, pendingUsers, news, todayOrders, todayCompleted, overdue] = await Promise.all([
+  const [waiting, accepted, picked, confirming, exceptions, completed, cancelled, complaints, failedNotifications, users, pendingUsers, news, todayOrders, todayCompleted, overdue, unpaid] = await Promise.all([
    ...[0, 1, 4, 2, 3, 9, 99].map(status => count('mail', { MAIL_STATUS: status })),
    count('feedback', { FB_STATUS: 0 }), count('notification', { delivery: 'failed' }),
-   count('user', { USER_STATUS: 1 }), count('user', { USER_STATUS: 0, USER_PROFILE_COMPLETE: true }), count('news', {}),
-   count('mail', { MAIL_ADD_TIME: db.command.gte(today) }),
-   count('mail', { MAIL_STATUS: 9, MAIL_OVER_TIME: db.command.gte(today) }),
-   count('mail', { MAIL_STATUS: db.command.in([1, 3, 4]) }, [{ MAIL_DUE_TIME: db.command.gt(0) }, { MAIL_DUE_TIME: db.command.lt(now) }])
+   count('user', {}), count('user', { USER_STATUS: 0, USER_PROFILE_COMPLETE: true }), count('news', {}),
+   count('mail', { MAIL_ADD_TIME: db.command.gte(today) }, [{MAIL_ADD_TIME:db.command.lt(today+86400000)}]),
+   count('mail', { MAIL_STATUS: 9, MAIL_OVER_TIME: db.command.gte(today) }, [{MAIL_OVER_TIME:db.command.lt(today+86400000)}]),
+   count('mail', { MAIL_STATUS: db.command.in([1, 3, 4]) }, [{ MAIL_DUE_TIME: db.command.gt(0) }, { MAIL_DUE_TIME: db.command.lt(now) }]), count('mail',{MAIL_STATUS:-1})
   ]);
   const delivering = accepted + picked;
-  return { waiting, accepted, picked, delivering, confirming, exceptions, completed, cancelled, complaints, failedNotifications, users, pendingUsers, news, todayOrders, todayCompleted, overdue, total: waiting + delivering + confirming + exceptions + completed + cancelled };
+  return { date:new Date(today+8*3600000).toISOString().slice(0,10), unpaid, waiting, accepted, picked, delivering, confirming, exceptions, completed, cancelled, complaints, failedNotifications, users, pendingUsers, news, todayOrders, todayCompleted, overdue, total: unpaid + waiting + delivering + confirming + exceptions + completed + cancelled };
  }
 }
 module.exports=OperationsService;

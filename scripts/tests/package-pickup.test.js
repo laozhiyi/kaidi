@@ -56,6 +56,7 @@ function orderPage(file, Controller, f, actor = 'rider') {
 
 async function formHarness(entry = 'mail_add.js', options = {}) {
  const f = options.backend || fixture(), calls = [], errors = [], uploads = [];
+ options = { profile: { USER_MOBILE: f.table('user').get('poster').USER_MOBILE, USER_FORMS: [] }, ...options };
  const Controller = options.backend ? mailController(f) : null;
  let definition, component;
  const wx = { setNavigationBarTitle() {}, showLoading() {}, hideLoading() {}, hideKeyboard() {}, showModal(options) { if (options && options.success) options.success({ confirm: true }); }, showToast() {}, stopPullDownRefresh() {}, redirectTo() {}, navigateBack() {} };
@@ -188,10 +189,10 @@ test('order validation locates missing contacts and preserves the entire draft w
  page.bindMailInput(event({mark:'address2'},'二期1栋101'));assert.equal(page.data.guideField,'');
  await page.bindFormSubmit();assert.equal(page.data.guideField,'poster');
  page.bindMailInput(event({mark:'poster'},'测试同学'));
- await page.bindFormSubmit();assert.equal(page.data.guideField,'tel');
+ page._setFormVal('tel','13800000000');assert.equal(page.data.mailValues.tel,'13800000000');
  assert.equal(page.data.packageItems[0].code,'123-456');assert.equal(page.data.mailValues.address2,'二期1栋101');
  assert.equal(calls.length,0);assert.equal(uploads.length,0);
- page.bindMailInput(event({mark:'tel'},'13800000000'));assert.equal(page.data.guideField,'');
+ page.bindMailInput(event({mark:'tel'},'13900000000'));assert.equal(page.data.mailValues.tel,'13800000000');
 });
 
 test('parcel screenshots stop at the server limit of 10 before anything is uploaded', async () => {

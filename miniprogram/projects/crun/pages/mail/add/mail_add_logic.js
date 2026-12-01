@@ -79,7 +79,7 @@ module.exports = {
 	endAtInput: '',
 	payConfirmVisible: false,
 	payConfirmSummary: null,
-	config:null,campuses:[],campus:'',configError:false,loadError:'',pageLoading:false,submitting:false,hasPendingSubmission:false,lockPricing:false,modifyMode:false,modifyStatus:0,lockPickup:false,modifyCrossStation:false,
+	config:null,campuses:[],campus:'',configError:false,loadError:'',pageLoading:false,submitting:false,hasPendingSubmission:false,lockPricing:false,modifyMode:false,modifyStatus:0,lockPickup:false,modifyCrossStation:false,modifyNeedsConfirmation:false,modifyTimeChanged:false,releaseEndAt:'',
 		proofImages: [], proofPreview:{}, packageItems: [], profileContacts: [], profileAddresses: [], contactPickerVisible: false, addressPickerVisible: false,
 		mailValues: {
 			code: '',
@@ -186,7 +186,9 @@ module.exports = {
    if (!user || version !== this._profileLoadVersion) return;
    const profile = ProfileBiz.readProfile(user);
    this._profileCampus = profile.campus;
-   this._profileDefaults = { address2: profile.address2, poster: profile.poster, tel: profile.tel, tel2: profile.tel2 };
+   this._registeredMobile = String(user.USER_MOBILE || '').trim();
+   this._profileDefaults = { address2: profile.address2, poster: profile.poster, tel: this._registeredMobile, tel2: profile.tel2 };
+   this._setFormVal('tel', this._registeredMobile);
    this.setData({ profileContacts: profile.contacts, profileAddresses: profile.addresses });
    if (!this.data.editId) {
     Object.keys(this._profileDefaults).forEach(mark => {
@@ -303,7 +305,7 @@ module.exports = {
 			if (!mail.mypost || ![0, 1, 4].includes(mail.MAIL_STATUS)) throw new Error('该订单不可编辑，请返回订单详情');
 			const modifyMode = [1, 4].includes(mail.MAIL_STATUS);
 			if (modifyMode && mail.MAIL_MODIFY_REQUEST && mail.MAIL_MODIFY_REQUEST.status === 'pending') {
-				throw new Error('已有待骑手确认的跨驿站改址申请，请等待骑手处理或返回订单详情');
+				throw new Error('已有待骑手确认的订单修改申请，请等待骑手处理或返回订单详情');
 			}
 			const modifyStatus = modifyMode ? mail.MAIL_STATUS : 0;
 			const lockPickup = modifyStatus === 4;
@@ -387,18 +389,22 @@ module.exports = {
 
 			// 回填：接单截止时间
 			const endAtInput = mail.end2 || (Number(mail.MAIL_END_TIME) > 0 ? Deadline.format(Number(mail.MAIL_END_TIME)) : this._defaultEndAt());
-			const formEnd = '';
+			const formEnd = String(findFormVal('formEnd', '') || '') || (Number(mail.MAIL_EXPECT_START) > 0 && Number(mail.MAIL_EXPECT_TIME) > 0
+				? Deadline.format(Number(mail.MAIL_EXPECT_START)) + ' ~ ' + Deadline.format(Number(mail.MAIL_EXPECT_TIME)) : '');
 
+			this._modifyOldFormEnd = formEnd;
 			// 回填：分类
 			const formCateId = String(mail.MAIL_CATE_ID || this.data.formCateId || '');
 
 			// 总价 = 件数档位价求和（若有补差价则原单金额按基础费用核对，展示合计含已付补差价）
-			const tip = serviceTypeTip(obj);
+			// 暂停新增上楼费；仅保留历史已支付订单的费用。
+			const storedTip = serviceTypeTip(obj);
+			const tip = lockPricing && serviceType === 'take' ? Math.max(0,Number(obj.tip)||0) : 0;
 			this._paidSupplementCents = Array.isArray(mail.MAIL_SUPPLEMENT_PAYMENTS)
 				? mail.MAIL_SUPPLEMENT_PAYMENTS.filter(x => x && ['paid', 'settled'].includes(x.status)).reduce((sum, x) => sum + Number(x.amount || 0), 0)
 				: 0;
 			const baseYuan = lockPricing && Number(mail.MAIL_BASE_FEE) > 0 ? Number(mail.MAIL_BASE_FEE) / 100 : Number(obj.price != null ? obj.price : findFormVal('price', '2.00'));
-			const payTotal = String(Number.isFinite(baseYuan) ? baseYuan : findFormVal('price', '2.00'));
+			const payTotal = String((Number.isFinite(baseYuan) ? baseYuan : Number(findFormVal('price', '2.00'))) - (lockPricing ? 0 : storedTip));
 			const totalFee = tip ? ((Math.round(Number(payTotal) * 100) - Math.round(tip * 100)) / 100).toFixed(2) : payTotal;
 			const totalCount = (small + medium + large) || 1;
 			// Older orders stored one pickup point for the whole order; migrate it into each parcel when editing.
@@ -443,8 +449,10 @@ module.exports = {
 				modifyStatus,
 				lockPickup,
 				modifyCrossStation: false,
+                modifyNeedsConfirmation: false, modifyTimeChanged: false, releaseEndAt: '',
 			}, () => {
 				// form-show 没有对 forms 属性做自动重载；编辑模式下显式刷新，避免提交时仍使用默认值。
+				if (this._registeredMobile !== undefined) this._setFormVal('tel', this._registeredMobile);
 				const form = this.selectComponent('#cmpt-form');
 				if (form && typeof form.reload === 'function') form.reload();
 			});
@@ -464,6 +472,7 @@ module.exports = {
 	},
 
 	_setFormVal: function (mark, val) {
+    if (mark === 'tel' && this._registeredMobile !== undefined) val = this._registeredMobile;
     Guide.clear(this, mark);
     if (mark === 'packages') {
      const field = this.data.guideField || '';
@@ -528,6 +537,7 @@ module.exports = {
 
 	bindMailInput: function (e) {
 		const mark = e.currentTarget.dataset.mark;
+		if (mark === 'tel') return;
 		const value = e.detail.value;
 		this._profileEdited = this._profileEdited || {};
 		this._profileEdited[mark] = true;
@@ -623,9 +633,8 @@ module.exports = {
     const item = this.data.profileContacts[this.data.profileContactIndex];
     if (!item) return;
     this._profileEdited.poster = true;
-    this._profileEdited.tel = true;
     this._setFormVal('poster', item.name);
-    this._setFormVal('tel', item.phone);
+    this._setFormVal('tel', this._registeredMobile || this.data.mailValues.tel);
    }
    this.bindCloseProfilePicker();
   },
@@ -732,36 +741,42 @@ module.exports = {
 	},
 
 	bindRiderGenderTap: function (e) {
+		if (this.data.modifyMode || this.data.submitting) return;
 		const riderGender = this._riderGender(e.currentTarget.dataset.value);
 		this.setData({ riderGender });
 		this._setFormVal('riderGender', riderGender);
 	},
 
-	// 上楼费由发布人自定义：仅在需要送上楼时填写，0~20 元，最多两位小数；不合法时不计入合计并提示。
-	bindTipInput: function (e) {
+	// 上楼费暂不开放，兼容旧事件时也不新增收费；历史已付金额保持不变。
+	bindTipInput: function () {
 		if (this.data.lockPricing) return;
-		Guide.clear(this, 'tip');
-		const tipInput = String(e.detail.value || '').trim();
-		const valid = !tipInput || (/^\d{1,2}(\.\d{1,2})?$/.test(tipInput) && Number(tipInput) <= 20);
-		this.setData({ tipInput, tip: valid && tipInput ? Number(tipInput) : 0, tipError: valid ? '' : '上楼费须在0至20元之间，最多两位小数' });
+		this.setData({ tip: 0, tipInput: '', tipError: '' });
 		this._refreshFee();
 	},
 
 	bindUpstairsTap: function (e) {
-		if (this.data.lockPricing) return;
+		if (this.data.submitting) return;
 		const upstairs = e.currentTarget.dataset.value === 'true';
+		if (this.data.modifyMode || this.data.lockPricing) { this.setData({upstairs}); this._setFormVal('upstairs',upstairs); return; }
 		// 不需要送上楼时上楼费必须为 0，避免残留金额被计入总价。
-		this.setData(upstairs ? { upstairs } : { upstairs, tip: 0, tipInput: '', tipError: '' });
+		this.setData({ upstairs, tip: 0, tipInput: '', tipError: '' });
 		this._setFormVal('upstairs', upstairs);
 		this._refreshFee();
 	},
 
 	bindEndSelect: function (e) {
+        if (this.data.lockPickup || this.data.submitting) return;
 		this._endEdited = true;
 		Guide.clear(this, 'deadline');
-		this.setData({ formEnd: e.detail, formEndFocus: '' });
+		const patch = { formEnd: e.detail, formEndFocus: '' };
+		const range = Deadline.parseRange(e.detail);
+		// Only adjust the suggested cutoff; never overwrite an explicitly chosen cutoff.
+		if (range && !this._endAtEdited && !this.data.modifyMode) patch.endAtInput = Deadline.format(Deadline.parse(Deadline.text(range.end)) - 10 * Deadline.MINUTE);
+		this.setData(patch);
+        this._refreshModifyCross();
 	},
 
+    bindReleaseEndSelect(e) { if (!this.data.submitting) this.setData({ releaseEndAt: e.detail }); },
 	bindEndAtSelect: function (e) {
 		this._endAtEdited = true;
 		Guide.clear(this, 'deadline');
@@ -805,13 +820,15 @@ module.exports = {
  },
  _refreshModifyCross() {
   if (!this.data.modifyMode || this.data.modifyStatus !== 1) {
-   if (this.data.modifyCrossStation) this.setData({ modifyCrossStation: false });
+   this.setData({ modifyCrossStation: false, modifyNeedsConfirmation: false, modifyTimeChanged: false });
    return;
   }
   const nextPoints = (this.data.packageItems || []).map(item => String(item && item.pickupPoint || '').trim()).filter(Boolean);
   const stations = Array.isArray(this.data.pickupStations) && this.data.pickupStations.length ? this.data.pickupStations : Address.PICKUP_STATIONS;
   const cross = !!(Address && typeof Address.isCrossStationPickup === 'function' && Address.isCrossStationPickup(this._modifyOldPoints || [], nextPoints, stations));
-  if (cross !== this.data.modifyCrossStation) this.setData({ modifyCrossStation: cross });
+  const before=Deadline.parseRange(this._modifyOldFormEnd), after=Deadline.parseRange(this.data.formEnd);
+  const timeChanged = !!after && (!before || Deadline.parse(Deadline.text(before.start)) !== Deadline.parse(Deadline.text(after.start)) || Deadline.parse(Deadline.text(before.end)) !== Deadline.parse(Deadline.text(after.end)));
+  this.setData({ modifyCrossStation: cross, modifyTimeChanged: timeChanged, modifyNeedsConfirmation: cross || timeChanged });
  },
 
 	bindStopProp: function () {},
@@ -945,15 +962,27 @@ module.exports = {
     if (!Number.isFinite(endTs)) throw Guide.invalid('deadline', '请选择完整的接单截止时间');
     if (endTs <= Date.now()) throw Guide.invalid('deadline', '接单截止时间须在未来');
     if (endTs > Date.now() + 7 * Deadline.DAY) throw Guide.invalid('deadline', '接单截止时间须在未来7天内');
-   } else if (String(this.data.formEnd || '').trim()) {
-    if (this._endEdited) {
-     const range = Deadline.parseRange(this.data.formEnd);
-     const reason = range ? Deadline.validate(range, Date.now(), this.data.expectLead || 0) : '请选择完整的送达时间段';
-     if (reason) throw Guide.invalid('deadline', reason);
-    }
-   } else {
+   } else if (!String(this.data.formEnd || '').trim()) {
     throw Guide.invalid('deadline', '请选择接单截止时间');
    }
+   if (String(this.data.formEnd || '').trim()) {
+    const range = Deadline.parseRange(this.data.formEnd);
+    const reason = range ? Deadline.validate(range, Date.now(), this.data.expectLead || 0) : '请选择完整的送达时间段';
+    if (reason) throw Guide.invalid('deadline', reason);
+    if (String(this.data.endAtInput || '').trim() && Deadline.parse(this.data.endAtInput) > Deadline.parse(Deadline.text(range.end))) {
+     throw Guide.invalid('deadline', '接单截止时间不能晚于最晚送达时间，请调整时间');
+    }
+   }
+  }
+  if (this.data.modifyMode && this._endEdited && !this.data.lockPickup) {
+   const range=Deadline.parseRange(this.data.formEnd);
+   const reason=range ? Deadline.validate(range,Date.now(),0) : '请选择完整的期望送达时间段';
+   if(reason)throw Guide.invalid('deadline',reason);
+  }
+  if (this.data.modifyMode && this.data.modifyNeedsConfirmation && this.data.releaseEndAt) {
+   const cutoff=Deadline.parse(this.data.releaseEndAt), range=Deadline.parseRange(this.data.formEnd);
+   if (!Number.isFinite(cutoff) || cutoff <= Date.now() || cutoff > Date.now()+7*Deadline.DAY) throw Guide.invalid('deadline','释放后接单截止时间须在未来7天内');
+   if (range && cutoff > Deadline.parse(Deadline.text(range.end))) throw Guide.invalid('deadline','接单截止时间不能晚于最晚送达时间');
   }
  },
  _buildPayConfirmSummary() {
@@ -978,18 +1007,19 @@ module.exports = {
   if (serviceType === 'take') {
    const genderText = this.data.riderGender === 'male' ? '仅限男生' : this.data.riderGender === 'female' ? '仅限女生' : '性别不限';
    const upstairsText = this.data.upstairs
-    ? ('需送上楼' + (Number(this.data.tip) > 0 ? '（含上楼费¥' + Number(this.data.tip).toFixed(2) + '）' : ''))
+    ? '需送上楼'
     : '不上楼';
    rows.push({ label: '配送要求', value: genderText + ' · ' + upstairsText });
   }
   rows.push({ label: '联系人', value: String(values.poster || '') + ' ' + String(values.tel || '') + (values.tel2 ? ' / ' + values.tel2 : '') });
   const endTs = Deadline.parse(this.data.endAtInput);
+  if (this.data.formEnd) rows.push({ label: '预期送达', value: this.data.formEnd });
   rows.push({ label: '接单截止', value: Number.isFinite(endTs) ? Deadline.label(endTs) + '（' + this.data.endAtInput + '）' : (this.data.endAtInput || this.data.formEnd || '') });
   if (String(values.desc || '').trim()) rows.push({ label: '备注说明', value: String(values.desc).trim() });
   return {
    rows,
    totalText: String(this.data.payTotal || this.data.totalFee || '0.00'),
-   tipNote: serviceType === 'take' && this.data.upstairs && Number(this.data.tip) > 0 ? '含上楼费 ¥' + Number(this.data.tip).toFixed(2) : ''
+   tipNote: ''
   };
  },
  bindCancelPayConfirm() {
@@ -1051,6 +1081,11 @@ module.exports = {
      tel2: String(values.tel2 || '').trim(),
      desc: String(values.desc || '').trim()
     };
+    if (this.data.serviceType === 'take') {
+     params.upstairs=this.data.upstairs === true;
+    }
+    if (!this.data.lockPickup && String(this.data.formEnd || '').trim()) params.formEnd=this.data.formEnd;
+    if (this.data.modifyNeedsConfirmation && this.data.releaseEndAt) params.releaseEndAt=this.data.releaseEndAt;
     if (this._modifyHasPackages) {
      params.packages = packageRows.map(item => ({
       pickupPoint: String(item.pickupPoint || '').trim(),
@@ -1113,7 +1148,8 @@ module.exports = {
    forms.push({mark:'campus',title:'校区',type:'text',val:this.data.campus});
    if (String(this.data.endAtInput || '').trim()) {
     forms.push({mark:'endAt',title:'接单截止时间',type:'date',val:this.data.endAtInput});
-   } else if (data.end || this.data.formEnd) {
+   }
+   if (data.end || this.data.formEnd) {
     forms.push({mark:'formEnd',title:'期待送达时间',type:'date',val:data.end || this.data.formEnd});
    }
    // 接单截止由服务端按最晚送达前 10 分钟生成。

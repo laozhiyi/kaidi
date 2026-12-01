@@ -1,5 +1,6 @@
 {
 	"usingComponents": {
+		"deadline-picker": "/projects/crun/cmpts/deadline_picker/deadline_picker",
 		"cmpt-form-show": "/cmpts/public/form/form_show/form_show_cmpt",
 		"endtime-picker": "/projects/crun/cmpts/endtime_picker/endtime_picker"
 	},

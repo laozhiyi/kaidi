@@ -148,6 +148,7 @@ Page({
  bindNoticeTap() { if(this.data.mail && (this.data.mail.MAIL_PAYMENT_MODE === 'wechat' || this.data.mail.MAIL_PAYMENT_MODE === 'adapay')) return wx.showModal({title:'微信支付说明',content:require('../../../biz/payment_biz.js').PAY_NOTICE,showCancel:false}); wx.showModal({ title: '结算核对说明', content: '本单结算方式待核对，请通过「我的 · 意见反馈」核对支付与退款记录，勿重复向对方转账。', showCancel: false, confirmText: '我知道了' }); },
  bindEditTap() { if (this.data.detailUI && this.data.detailUI.primary === 'edit') wx.navigateTo({ url: '../add/mail_add?id=' + this.data.id }); },
  bindCallTap() { const ui = this.data.detailUI; if (ui && ui.participant && ui.phone) wx.makePhoneCall({ phoneNumber: String(ui.phone) }); },
+ bindCopySecondaryContactTap() { const ui = this.data.detailUI; if (ui && ui.secondaryContact) wx.setClipboardData({ data: ui.secondaryContact }); },
  bindCopyCodeTap(e) { const mail = this.data.mail; if (!mail || !(mail.mypost || mail.myaccept)) return; const index = e && e.currentTarget.dataset.index; const item = index != null && this.data.detailUI && this.data.detailUI.pickupItems[index]; const code = index != null ? item && item.code : mail.MAIL_OBJ && mail.MAIL_OBJ.code; if (code) wx.setClipboardData({ data: String(code) }); },
  bindPreviewImageTap(e) { const mail = this.data.mail; if (!mail || !(mail.mypost || mail.myaccept)) return; const { url, group } = e.currentTarget.dataset; const urls = mail.MAIL_MEDIA && mail.MAIL_MEDIA[group] || []; if (url && urls.includes(url)) wx.previewImage({ urls, current: url }); },
  bindFeedbackTap() { wx.navigateTo({ url: '../../feedback/index/feedback_index?orderId=' + this.data.id }); },
@@ -472,11 +473,11 @@ Page({
   if (!['agree', 'reject'].includes(decision) || !ui || !ui.modifyRequest || !ui.modifyRequest.canRespond || this.data.busy) return;
   const agree = decision === 'agree';
   const content = agree
-   ? '同意后将按新取件地址继续配送，确定同意吗？'
-   : '不同意跨驿站改址将自动释放本单回到待接单状态，并释放你的接单名额。确定不接并释放吗？';
-  const result = await new Promise(resolve => wx.showModal({ title: agree ? '同意修改取件地址' : '不同意并释放订单', content, success: resolve, fail: () => resolve({ confirm: false }) }));
+   ? '同意后按新要求继续配送。' + (ui.modifyRequest.timeChanged ? '\n原送达：' + ui.modifyRequest.oldExpect + '\n新送达：' + ui.modifyRequest.newExpect : '') + '\n确定同意吗？'
+   : '不同意将释放本单及接单名额；如接单截止已过，订单取消并退款。确定不同意吗？';
+  const result = await new Promise(resolve => wx.showModal({ title: agree ? '同意修改订单' : '不同意并释放订单', content, success: resolve, fail: () => resolve({ confirm: false }) }));
   if (!result.confirm || !this._visible) return;
-  await this._priceCommand('mail/modify_respond', { id: this.data.id, decision }, agree ? '已同意修改地址' : '已释放订单');
+  await this._priceCommand('mail/modify_respond', { id: this.data.id, decision }, agree ? '已同意修改订单' : '已拒绝修改申请');
  },
  async perform(action) {
   const ui = this.data.detailUI;

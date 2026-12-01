@@ -95,7 +95,7 @@ test('saved address and contact choices support cancel, explicit confirmation an
  page.bindChooseProfileContact(); page.bindSelectProfileContact({ currentTarget: { dataset: { index: 1 } } }); page.bindConfirmProfilePicker();
  await page.onShow();
  assert.equal(page.data.mailValues.address2, '五期 5栋201室（从东门进，第二个楼梯口）');
- assert.equal(page.data.mailValues.poster, '乙同学'); assert.equal(page.data.mailValues.tel, '13800000002');
+ assert.equal(page.data.mailValues.poster, '乙同学'); assert.equal(page.data.mailValues.tel, '13800000000');
  page.bindChooseProfileAddress(); page.bindManageProfilePicker();
  assert.equal(h.navigation.at(-1).url, '/projects/crun/pages/my/address/address');
  await page.onShow(); assert.equal(page.data.addressPickerVisible, true);

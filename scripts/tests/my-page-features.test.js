@@ -1456,7 +1456,7 @@ test('messages remain available when optional subscription configuration hangs a
   h.responses['operations/config'] = () => pending.promise;
   h.responses['operations/notifications'] = { list: [{ _id: 'notice', title: '通知', createdAt: 'invalid', orderId: 'order?1' }], hasMore: false };
   page.onLoad(); await page.onShow(); assert.equal(page.data.list.length, 1); assert.equal(page.data.loading, false); assert.equal(page.data.list[0].time, '时间未知');
-  await page.bindRead(event({ id: 'notice' })); assert.notEqual(page.data.list[0].read, true); assert.match(h.navigation.at(-1).url, /order%3F1&notificationId=notice$/);
+  await page.bindRead(event({ id: 'notice' })); assert.equal(page.data.list[0].read, true); assert.equal(page.data.messageDetail.orderId,'order?1'); assert.match(page.data.messageDetail.relatedUrl,/order%3F1&notificationId=notice$/);
   pending.resolve({ templateId: 'notification' }); await tick(); await page.bindSubscribe(); assert.ok(h.messages.includes('订阅成功'));
 });
 

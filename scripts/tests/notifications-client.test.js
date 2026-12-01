@@ -107,23 +107,64 @@ for (const [route, endpoint] of [
   });
 }
 
-test('message list alone and navigation failure do not clear unread; feedback links open the exact reply', async () => {
+test('消息列表不自动已读，打开消息全文后已读，查看关联回复失败仍保留全文', async () => {
   const h = harness(), page = h.page('operations/operations');
-  h.responses['operations/notifications'] = { list: [{ _id: 'notice', feedbackId: 'fb?1', orderId: 'order', read: false }], hasMore: false };
+  h.responses['operations/notifications'] = { list: [{ _id: 'notice', feedbackId: 'fb?1', orderId: 'order', read: false, content: '完整处理结果' }], hasMore: false };
   page.onLoad(); await page.onShow(); assert.equal(callsFor(h, 'operations/read').length, 0);
-  h.options.navigationFails = true; await page.bindRead(event('notice'));
+  await page.bindRead(event('notice'));
+  assert.equal(h.navigation.length,0);assert.equal(page.data.messageDetail.content,'完整处理结果');
+  assert.equal(callsFor(h,'operations/read').length,1);assert.equal(page.data.list[0].read,true);
+  h.options.navigationFails = true; await page.bindViewRelated();
   assert.match(h.navigation.at(-1).url, /feedback_detail\?id=fb%3F1&notificationId=notice$/);
-  assert.equal(callsFor(h, 'operations/read').length, 0); assert.equal(page.data.list[0].read, false); assert.equal(page._reading, false);
-  page.onHide();
+  assert.equal(page.data.messageDetail.content,'完整处理结果');assert.match(page.data.relatedHint,/暂时无法打开/);
+  assert.equal(page.data.relatedLoading,false);page.onHide();
 });
 
-test('generic message displays its full content before acknowledgement and repeated taps open once', async () => {
-  const h = harness(), page = h.page('operations/operations'); h.options.deferModal = true;
-  page._visible = true; page.setData({ list: [{ _id: 'notice', read: false, title: '处理通知', content: '完整处理说明' }] });
+test('长消息原样展示，渲染后才标记已读，重复点击只打开一次', async () => {
+  const h = harness(), page = h.page('operations/operations'); h.options.deferRender = true;
+  const content='第一段完整处理说明\n'+'用户修改期望送达时间，骑手未同意，订单已取消。'.repeat(80);
+  page._visible = true; page.setData({ list: [{ _id: 'notice', read: false, title: '处理通知', content }] });
   const first = page.bindRead(event('notice')); await page.bindRead(event('notice'));
-  assert.equal(h.modals.length, 1); assert.equal(h.modals[0].content, '完整处理说明'); assert.equal(callsFor(h, 'operations/read').length, 0);
-  h.modals[0].success({ confirm: true }); await first;
-  assert.equal(page.data.list[0].read, true); assert.equal(callsFor(h, 'operations/read').length, 1);
+  assert.equal(page.data.messageDetail.content,content);assert.equal(h.renders.length,1);
+  assert.equal(callsFor(h,'operations/read').length,0);h.render();await first;
+  assert.equal(page.data.list[0].read,true);assert.equal(callsFor(h,'operations/read').length,1);
+});
+
+test('取消后不可访问的订单不影响消息全文，未读过滤移除列表项仍保留打开的消息', async () => {
+  const h=harness(),page=h.page('operations/operations');page._visible=true;
+  const item={_id:'cancelled',kind:'notification',key:'notification:cancelled',orderId:'gone-order',read:false,title:'订单已取消',content:'完整取消原因及退款说明'};
+  page.setData({list:[item],unreadOnly:true});await page.bindRead(event('cancelled'));
+  assert.equal(page.data.list.length,0);assert.equal(page.data.messageDetail.content,item.content);
+  h.responses['mail/view']=null;await page.bindViewRelated();
+  assert.equal(h.navigation.length,0);assert.equal(page.data.relatedUnavailable,true);assert.match(page.data.relatedHint,/仍保留/);
+  assert.equal(page.data.messageDetail.content,item.content);await page.bindViewRelated();
+  assert.equal(callsFor(h,'mail/view').length,1);
+  page.bindCloseMessage();assert.equal(page.data.messageDetail,null);
+});
+
+test('订单查看预检保持权限边界；网络失败可重试，取消订单仍可由参与者主动查看',async()=>{
+ const h=harness(),page=h.page('operations/operations');page._visible=true;
+ page.setData({list:[{_id:'notice',orderId:'order',content:'订单通知',read:true}]});
+ await page.bindRead(event('notice'));
+ h.responses['mail/view']=()=>{throw Error('offline');};await page.bindViewRelated();
+ assert.equal(page.data.relatedUnavailable,false);assert.equal(page.data.relatedLoading,false);assert.equal(h.navigation.length,0);
+ h.responses['mail/view']={_id:'order',MAIL_STATUS:99,mypost:true};await page.bindViewRelated();
+ assert.match(h.navigation.at(-1).url,/mail_my_detail\?id=order/);
+ page.bindCloseMessage();await page.bindRead(event('notice'));
+ h.responses['mail/view']={_id:'order',MAIL_STATUS:0,mypost:false,myaccept:false};
+ const count=h.navigation.length;await page.bindViewRelated();assert.equal(h.navigation.length,count);assert.equal(page.data.relatedUnavailable,true);
+});
+
+test('已读失败仍可读全文并重试；页面隐藏前未渲染的消息不会标记已读',async()=>{
+ const h=harness(),page=h.page('operations/operations');page._visible=true;
+ page.setData({list:[{_id:'notice',read:false,content:'完整内容'}]});
+ h.responses['operations/read']=()=>{throw Error('offline');};await page.bindRead(event('notice'));
+ assert.equal(page.data.messageDetail.content,'完整内容');assert.equal(page.data.list[0].read,false);
+ page.bindCloseMessage();h.responses['operations/read']={ok:true};await page.bindRead(event('notice'));
+ assert.equal(page.data.list[0].read,true);
+ page.bindCloseMessage();h.options.deferRender=true;
+ page.setData({list:[{_id:'other',read:false,content:'尚未渲染'}]});const pending=page.bindRead(event('other'));
+ page.onHide();h.render();await pending;assert.equal(callsFor(h,'operations/read').length,2);assert.equal(page.data.messageDetail,null);
 });
 
 test('unread filter rejects stale list responses and pagination carries the server cursor', async () => {

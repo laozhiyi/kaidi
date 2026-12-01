@@ -9,7 +9,7 @@
     <view class="ac-card">
       <view class="ac-section-head"><text class="ac-section-title">待办</text><text class="ac-muted">咨询、投诉与注册审核</text></view>
       <view class="ac-row" bindtap="bindNavigate" data-key="chats"><view class="ac-icon"><text class="icon-message"></text></view><view><view class="ac-row-title">客服会话</view><view class="ac-row-desc">所有用户的咨询，谁在线谁接</view></view><text class="ac-badge {{serviceUnread?'red':'muted'}}">{{serviceUnread?serviceUnread:'无'}}</text><text class="ac-chevron">›</text></view>
-      <view class="ac-row" bindtap="bindNavigate" data-key="feedback"><view class="ac-icon"><text class="icon-notice"></text></view><view><view class="ac-row-title">投诉与反馈</view><view class="ac-row-desc">核实问题、回复用户并结案</view></view><text class="ac-badge {{serviceFeedback?'red':'muted'}}">{{serviceFeedback?serviceFeedback:'无'}}</text><text class="ac-chevron">›</text></view>
+      <view class="ac-row" bindtap="bindNavigate" data-key="feedback" data-status="0"><view class="ac-icon"><text class="icon-notice"></text></view><view><view class="ac-row-title">投诉与反馈</view><view class="ac-row-desc">核实问题、回复用户并结案</view></view><text class="ac-badge {{serviceFeedback?'red':'muted'}}">{{serviceFeedback?serviceFeedback:'无'}}</text><text class="ac-chevron">›</text></view>
       <view class="ac-row" bindtap="bindNavigate" data-key="users" data-status="0"><view class="ac-icon"><text class="icon-group"></text></view><view><view class="ac-row-title">注册审核</view><view class="ac-row-desc">核对资料，通过或驳回用户注册</view></view><text class="ac-badge {{servicePending?'red':'muted'}}">{{servicePending?servicePending:'无'}}</text><text class="ac-chevron">›</text></view>
     </view>
     <view class="ac-footnote">订单与投诉也可从底部导航进入 · 下拉刷新</view>
@@ -20,10 +20,10 @@
     <view wx:if="{{loading && !overview}}" class="ac-card ac-state ac-muted">正在读取运营数据…</view>
     <block wx:if="{{overview}}">
       <view class="ac-stat-grid">
-        <view class="ac-stat blue" bindtap="bindNavigate" data-key="orders"><view class="ac-stat-label">今日新增订单</view><view class="ac-number">{{overview.todayOrders}}</view><view class="ac-stat-note">累计 {{overview.total}} 单 ›</view></view>
-        <view class="ac-stat" bindtap="bindNavigate" data-key="orders" data-status="9"><view class="ac-stat-label">今日完成订单</view><view class="ac-number">{{overview.todayCompleted}}</view><view class="ac-stat-note">累计完成 {{overview.completed}} 单 ›</view></view>
-        <view class="ac-stat" bindtap="bindNavigate" data-key="orders"><view class="ac-stat-label">当前进行中</view><view class="ac-number">{{overview.active}}</view><view class="ac-stat-note">待接单、配送、待收货与异常</view></view>
-        <view class="ac-stat" bindtap="bindNavigate" data-key="users"><view class="ac-stat-label">注册用户</view><view class="ac-number">{{overview.users}}</view><view class="ac-stat-note">待审核 {{overview.pendingUsers}} 人 ›</view></view>
+        <view class="ac-stat blue" bindtap="bindNavigate" data-key="orders" data-range="today_created"><view class="ac-stat-label">今日新增订单</view><view class="ac-number">{{overview.todayOrders}}</view><view class="ac-stat-note" catchtap="bindNavigate" data-key="orders" data-status="-1">累计 {{overview.total}} 单 ›</view></view>
+        <view class="ac-stat" bindtap="bindNavigate" data-key="orders" data-status="9" data-range="today_completed"><view class="ac-stat-label">今日完成订单</view><view class="ac-number">{{overview.todayCompleted}}</view><view class="ac-stat-note" catchtap="bindNavigate" data-key="orders" data-status="9">累计完成 {{overview.completed}} 单 ›</view></view>
+        <view class="ac-stat" bindtap="bindNavigate" data-key="orders" data-status="-2"><view class="ac-stat-label">当前进行中</view><view class="ac-number">{{overview.active}}</view><view class="ac-stat-note">待接单、配送、待收货与异常</view></view>
+        <view class="ac-stat" bindtap="bindNavigate" data-key="users"><view class="ac-stat-label">用户总数</view><view class="ac-number">{{overview.users}}</view><view class="ac-stat-note" catchtap="bindNavigate" data-key="users" data-status="0">待审核 {{overview.pendingUsers}} 人 ›</view></view>
       </view>
       <view class="ac-card">
         <view class="ac-section-head"><text class="ac-section-title">待办事项</text><text class="ac-muted">优先处理</text></view>

@@ -14,8 +14,8 @@ class AdminOperationsController extends Base {
  }
  async orders(){
   await this.isAdmin();
-  // “全部”使用 -1；int 只接受非负整数，先校验状态枚举再转为数值。
-  const p=this.validateData({page:'int|default=1|min:1|max:500',status:'must|string|default=-1|in:-1,0,1,2,3,4,9,99',search:'string|max:50',campus:'string|max:30',sort:'string|max:20',overdue:'bool'});
+  // “全部”使用 -1；int 只接受非负整数，先校验状态枚举再转为数值；-2 为进行中，-3 为待支付。
+  const p=this.validateData({page:'int|default=1|min:1|max:500',status:'must|string|default=-1|in:-3,-2,-1,0,1,2,3,4,9,99',search:'string|max:50',campus:'string|max:30',sort:'string|max:20',overdue:'bool',range:'string|max:20',date:'string|max:10'});
   p.status=Number(p.status);
   return new Service().orders(p.page,p.status,p);
  }

@@ -55,6 +55,7 @@
     {"collection":"bx_mail","name":"campus_poster_quota","scope":"campus","fields":[["MAIL_USER_ID","asc"],["MAIL_STATUS","asc"]],"purpose":"历史发布配额初始化"},
     {"collection":"bx_mail","name":"campus_rider_quota","scope":"campus","fields":[["MAIL_ACCEPT_USER_ID","asc"],["MAIL_STATUS","asc"]],"purpose":"历史接单配额初始化"},
     {"collection":"bx_mail","name":"campus_admin_recent","scope":"campus","fields":[["MAIL_ADD_TIME","desc"],["_id","desc"]],"purpose":"后台订单列表、日期范围导出"},
+    {"collection":"bx_mail","name":"campus_admin_completed_day","scope":"campus","fields":[["MAIL_STATUS","asc"],["MAIL_OVER_TIME","asc"],["MAIL_ADD_TIME","desc"],["_id","desc"]],"purpose":"后台按完成日筛选及今日完成统计；完成时间范围与发布排序组合须在测试环境核验执行计划"},
     {"collection":"bx_mail","name":"campus_admin_status","scope":"campus","fields":[["MAIL_STATUS","asc"],["MAIL_ADD_TIME","desc"],["_id","desc"]],"purpose":"后台状态筛选"},
     {"collection":"bx_mail","name":"campus_legacy_order","scope":"campus","fields":[["MAIL_ORDER","asc"],["MAIL_ADD_TIME","desc"]],"purpose":"旧后台入口的置顶排序","optional":true},
     {"collection":"bx_order_feed","name":"campus_feed","scope":"campus","fields":[["shard","asc"]],"purpose":"云函数读取本校区最多64条刷新信号"},

@@ -205,3 +205,11 @@ test('customer service only reviews pending accounts and cannot restore stopped 
   await admin.svc.statusUser('openid', 1, '', { ADMIN_ROLE: 'admin' });
   assert.equal(admin.edited[0].data.USER_STATUS, 1);
 });
+
+test('后台显式选择最新发布或价格排序时，不再被异常优先覆盖',async()=>{
+ const f=fixture(),svc=new(f.load('operations_service.js'))();
+ f.table('mail').set('old-exception',{_id:'old-exception',_pid:'crun',MAIL_STATUS:3,MAIL_ADD_TIME:100,MAIL_OBJ:{price:1}});
+ f.table('mail').set('new-normal',{_id:'new-normal',_pid:'crun',MAIL_STATUS:1,MAIL_ADD_TIME:200,MAIL_OBJ:{price:10}});
+ for(const sort of ['recent','price_high'])assert.equal((await svc.orders(1,-1,{sort})).list[0]._id,'new-normal');
+ assert.equal((await svc.orders(1,-1,{sort:'exceptions_first'})).list[0]._id,'old-exception');
+});

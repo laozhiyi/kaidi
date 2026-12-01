@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const { fixture } = require('../test-support/operations-fixture.cjs');
 
 async function complete(f, label = 'one', poster = 'poster', rider = 'rider') {
-  const id = await f.publish({ requestId: f.req('publish-' + label) }, poster);
+  const forms=f.forms().map(x=>x.mark==='tel'?{...x,val:f.table('user').get(poster).USER_MOBILE}:x);
+  const id = await f.publish({ forms, requestId: f.req('publish-' + label) }, poster);
   await f.service.acceptMail(rider, id, { requestId: f.req('accept-' + label) });
   await f.service.pickupMail(rider, id, { requestId: f.req('pickup-' + label), images: ['cloud://bucket/private-evidence/rider/pickup.png'] });
   await f.service.deliverMail(rider, id, { requestId: f.req('deliver-' + label), note: '放在门口', images: ['cloud://delivery-proof'] });

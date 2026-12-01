@@ -13,7 +13,7 @@
  </view>
  <block wx:if="{{isLoad}}">
   <view class="pub-hero pub-view">
-   <view class="pub-hero-copy pub-view"><view class="pub-eyebrow pub-view">校园生活 · 少跑一趟</view><view class="pub-hero-title pub-view">{{modifyMode ? '修改订单信息' : editId ? '修改' + serviceName + '订单' : serviceType === 'buy' ? '想买的，帮你带回来' : serviceType === 'send' ? '物品，帮你送过去' : '快递，帮你带回来'}}</view><view class="pub-hero-note pub-view">{{modifyMode ? (lockPickup ? '骑手已取件，可修改送达地址、取件码或联系方式，修改后将通知骑手' : '修改取件码、送达地址或同驿站快递点直接生效并通知骑手；跨驿站改址须骑手同意') : serviceType === 'buy' ? '写清商品与预算，购买后送到你手中' : serviceType === 'send' ? '填好取件点和送达地址，剩下交给骑手' : '选好包裹，填好地址，剩下交给骑手'}}</view></view>
+   <view class="pub-hero-copy pub-view"><view class="pub-eyebrow pub-view">校园生活 · 少跑一趟</view><view class="pub-hero-title pub-view">{{modifyMode ? '修改订单信息' : editId ? '修改' + serviceName + '订单' : serviceType === 'buy' ? '想买的，帮你带回来' : serviceType === 'send' ? '物品，帮你送过去' : '快递，帮你带回来'}}</view><view class="pub-hero-note pub-view">{{modifyMode ? (lockPickup ? '骑手已取件，可修改送达信息、配送要求和期望送达时间，提交后通知骑手，请先沟通确认' : '修改信息、配送要求和期望送达时间后通知骑手，请先沟通确认；跨驿站改址须骑手同意') : serviceType === 'buy' ? '写清商品与预算，购买后送到你手中' : serviceType === 'send' ? '填好取件点和送达地址，剩下交给骑手' : '选好包裹，填好地址，剩下交给骑手'}}</view></view>
    <view class="pub-hero-symbol pub-view"><text class="icon-deliver pub-text"></text></view>
   </view>
   <view class="pub-content pub-view">
@@ -34,15 +34,16 @@
      </view>
      <view class="pub-input-box pub-view"><textarea class="pub-address-input pub-textarea" value="{{mailValues.address2}}" maxlength="200" auto-height placeholder="例如：二期3号宿舍楼201室" placeholder-class="pub-placeholder" bindinput="bindMailInput" data-mark="address2" /></view>
     </view>
-    <block wx:if="{{!modifyMode}}">
+    <block>
     <view wx:if="{{serviceType === 'take'}}" class="pub-delivery-reqs pub-view">
      <view class="pub-req-row pub-view">
       <text class="pub-req-label pub-text">骑手性别</text>
-      <view class="pub-segment pub-view">
+      <view wx:if="{{!modifyMode}}" class="pub-segment pub-view">
        <view class="pub-segment-item {{riderGender === 'any' ? 'pub-segment-active' : ''}} pub-view" bindtap="bindRiderGenderTap" data-value="any">不限</view>
        <view class="pub-segment-item {{riderGender === 'male' ? 'pub-segment-active' : ''}} pub-view" bindtap="bindRiderGenderTap" data-value="male">男生</view>
        <view class="pub-segment-item {{riderGender === 'female' ? 'pub-segment-active' : ''}} pub-view" bindtap="bindRiderGenderTap" data-value="female">女生</view>
       </view>
+      <text wx:else class="pub-text">{{riderGender === 'female' ? '女生' : riderGender === 'male' ? '男生' : '不限'}}（接单后不可修改）</text>
      </view>
      <view class="pub-req-row pub-view">
       <text class="pub-req-label pub-text">送上楼</text>
@@ -51,12 +52,6 @@
        <view class="pub-segment-item {{upstairs ? 'pub-segment-active' : ''}} pub-view" bindtap="bindUpstairsTap" data-value="true">需要</view>
       </view>
      </view>
-     <view id="guide-tip" wx:if="{{upstairs}}" class="{{guideField === 'tip' ? 'form-guide-invalid' : ''}} pub-req-row pub-view"><view wx:if="{{guideField === 'tip'}}" class="form-guide-message">{{guideMessage}}</view>
-      <text class="pub-req-label pub-text">上楼费</text>
-      <view class="pub-tip-box pub-view"><text class="pub-text">¥</text><input class="pub-tip-input" type="digit" value="{{tipInput}}" maxlength="5" placeholder="选填，自定义金额" placeholder-class="pub-placeholder" bindinput="bindTipInput" disabled="{{submitting || lockPricing}}"/></view>
-     </view>
-     <view wx:if="{{tipError}}" class="pub-req-hint pub-req-error pub-view">{{tipError}}</view>
-     <view wx:elif="{{upstairs && !tip}}" class="pub-req-hint pub-view">送上楼建议加上楼费，骑手更愿意接单</view>
     </view>
     </block>
    </view>
@@ -71,26 +66,38 @@
      </view>
      <view id="guide-tel" class="{{guideField === 'tel' ? 'form-guide-invalid' : ''}} pub-field-row pub-view"><view wx:if="{{guideField === 'tel'}}" class="form-guide-message">{{guideMessage}}</view>
       <view class="pub-field-label pub-view">手机号 <text class="pub-required pub-text">*</text></view>
-      <view class="pub-input-box pub-view"><input class="pub-input" type="number" maxlength="11" value="{{mailValues.tel}}" placeholder="请输入可联系的手机号" placeholder-class="pub-placeholder" bindinput="bindMailInput" data-mark="tel" /></view>
+      <view class="pub-input-box pub-input-readonly pub-view"><input class="pub-input" type="number" maxlength="11" value="{{mailValues.tel}}" placeholder="自动使用注册手机号" placeholder-class="pub-placeholder" disabled="{{true}}" /></view>
+      <view class="pub-readonly-hint pub-view">注册手机号，不可修改</view>
      </view>
      <view class="pub-field-row pub-view">
       <view class="pub-field-label pub-view">第二联系方式 <text class="pub-field-optional pub-text">选填</text></view>
       <view class="pub-input-box pub-view"><input class="pub-input" value="{{mailValues.tel2}}" maxlength="50" placeholder="微信号或备用电话" placeholder-class="pub-placeholder" bindinput="bindMailInput" data-mark="tel2" /></view>
      </view>
      <view wx:if="{{modifyMode}}" class="pub-field-row pub-view">
-      <view class="pub-field-label pub-view">订单备注 <text class="pub-field-optional pub-text">选填</text></view>
+      <view class="pub-field-label pub-view">配送备注 <text class="pub-field-optional pub-text">选填</text></view>
       <view class="pub-input-box pub-view"><textarea class="pub-contact-input pub-textarea" value="{{mailValues.desc}}" maxlength="500" auto-height placeholder="备注说明" placeholder-class="pub-placeholder" bindinput="bindMailInput" data-mark="desc" /></view>
      </view>
     </view>
-   <view wx:if="{{modifyMode && modifyCrossStation}}" class="pub-modify-warn pub-view">修改后的取件地址与原地址不在同一个驿站，需要与骑手协商并取得骑手同意后才能继续；若骑手不同意，订单将自动释放回到待接单。</view>
-   <view wx:if="{{!modifyMode}}" id="guide-deadline" class="{{guideField === 'deadline' ? 'form-guide-invalid' : ''}} pub-card pub-options pub-deadline-card pub-view"><view wx:if="{{guideField === 'deadline'}}" class="form-guide-message">{{guideMessage}}</view>
-    <view class="pub-cutoff-inline pub-view">
+   <view wx:if="{{modifyMode && modifyNeedsConfirmation}}" class="pub-modify-warn pub-view">修改取件驿站或送达时间需骑手确认；不同意则释放，已过接单截止则取消退款。</view>
+   <view id="guide-deadline" class="{{guideField === 'deadline' ? 'form-guide-invalid' : ''}} pub-card pub-options pub-deadline-card pub-view"><view wx:if="{{guideField === 'deadline'}}" class="form-guide-message">{{guideMessage}}</view>
+    <view class="pub-deadline pub-view">
+     <view class="pub-option-label pub-view"><text class="icon-time pub-text"></text><text class="pub-text">预期送达时间</text><text class="pub-field-optional pub-text">选填</text></view>
+     <deadline-picker wx:if="{{!lockPickup}}" class="pub-deadline-picker" value="{{formEnd}}" lead="{{expectLead}}" disabled="{{submitting}}" bind:select="bindEndSelect" />
+     <view wx:if="{{lockPickup}}" class="pub-view">{{formEnd || '未设置'}}</view>
+     <view class="pub-caption pub-view">{{lockPickup ? '取件后不可修改预期送达时间' : '可选择希望送达的时间段，便于骑手安排取送。'}}</view>
+    </view>
+    <view wx:if="{{modifyMode && modifyNeedsConfirmation}}" class="pub-deadline pub-view">
+     <view class="pub-option-label pub-view">释放后接单截止时间<text class="pub-field-optional pub-text">选填</text></view>
+     <endtime-picker class="pub-endtime-picker" value="{{releaseEndAt}}" form-end="{{formEnd}}" lead="0" disabled="{{submitting}}" bind:select="bindReleaseEndSelect" />
+     <view class="pub-caption pub-view">骑手拒绝后按此时间重新接单；不设置则沿用原截止时间，过期取消退款。</view>
+    </view>
+    <view wx:if="{{!modifyMode}}" class="pub-cutoff-inline pub-view">
      <view class="pub-cutoff-copy pub-view">
       <view class="pub-option-label pub-view"><text class="icon-time pub-text"></text><text class="pub-text">接单截止时间</text></view>
       <view class="pub-caption pub-view">超时无人接单自动取消并退款</view>
      </view>
      <view class="pub-cutoff-trigger pub-view">
-      <endtime-picker value="{{endAtInput}}" form-end="" lead="{{0}}" disabled="{{submitting}}" bind:select="bindEndAtSelect" />
+      <endtime-picker class="pub-endtime-picker" value="{{endAtInput}}" form-end="{{formEnd}}" lead="{{expectLead}}" disabled="{{submitting}}" bind:select="bindEndAtSelect" />
      </view>
     </view>
    </view>
@@ -99,7 +106,7 @@
    </view>
   </view>
 
-  <view class="pub-submit-bar pub-view"><view class="pub-total pub-view"><view class="pub-total-label pub-view">{{serviceType === 'buy' ? '跑腿费 · 不含商品款' : '共 ' + totalCount + ' 件 · ' + ((config.paymentMode === 'wechat' || config.paymentMode === 'adapay') ? '微信支付' : '跑腿费')}}</view><view class="pub-total-price pub-view"><text class="pub-text">¥</text>{{payTotal}}</view></view><button class="pub-submit pub-button-base {{(submitting || pageLoading || configError || (!serviceState.canPublish && !editId)) ? 'pub-disabled' : ''}}" hover-class="pub-submit-hover" bindtap="bindFormSubmit" loading="{{submitting}}" disabled="{{submitting || pageLoading || configError || (!serviceState.canPublish && !editId)}}">{{modifyMode ? (modifyCrossStation ? '提交给骑手确认' : '确认修改并通知骑手') : (serviceType !== 'buy' && totalCount < 1) ? '请先选择包裹' : editId ? '保存修改' : serviceState.kind==='paused' ? '暂时停止接单' : serviceState.kind==='closed' ? '营业后可发布' : (config.paymentMode === 'wechat' || config.paymentMode === 'adapay') ? '微信支付并发布' : serviceType === 'buy' ? '发布代买订单' : serviceType === 'send' ? '发布代送订单' : '发布代取订单'}}<text wx:if="{{!submitting && serviceState.canPublish}}" class="icon-right pub-text"></text></button></view>
+  <view class="pub-submit-bar pub-view"><view class="pub-total pub-view"><view class="pub-total-label pub-view">{{serviceType === 'buy' ? '跑腿费 · 不含商品款' : '共 ' + totalCount + ' 件 · ' + ((config.paymentMode === 'wechat' || config.paymentMode === 'adapay') ? '微信支付' : '跑腿费')}}</view><view class="pub-total-price pub-view"><text class="pub-text">¥</text>{{payTotal}}</view><view wx:if="{{modifyMode}}" class="pub-submit-note pub-view">{{modifyNeedsConfirmation ? '等待骑手确认' : '修改后通知骑手'}}</view></view><button class="pub-submit pub-button-base {{(submitting || pageLoading || configError || (!serviceState.canPublish && !editId)) ? 'pub-disabled' : ''}}" hover-class="pub-submit-hover" bindtap="bindFormSubmit" loading="{{submitting}}" disabled="{{submitting || pageLoading || configError || (!serviceState.canPublish && !editId)}}">{{modifyMode ? (modifyNeedsConfirmation ? '提交确认' : '确认修改') : (serviceType !== 'buy' && totalCount < 1) ? '请先选择包裹' : editId ? '保存修改' : serviceState.kind==='paused' ? '暂时停止接单' : serviceState.kind==='closed' ? '营业后可发布' : (config.paymentMode === 'wechat' || config.paymentMode === 'adapay') ? '微信支付并发布' : serviceType === 'buy' ? '发布代买订单' : serviceType === 'send' ? '发布代送订单' : '发布代取订单'}}<text wx:if="{{!submitting && serviceState.canPublish}}" class="icon-right pub-text"></text></button></view>
   <view class="pub-form-engine pub-view"><cmpt-form-show id="cmpt-form" mark="mail-add-engine" isCacheMatch="{{false}}" fields="{{fields}}" forms="{{formForms}}" isDefMatch="{{true}}"/></view>
  </block>
  <include src="./mail_profile_picker.wxml" />
@@ -118,7 +125,7 @@
     </view>
    </scroll-view>
    <view class="pub-confirm-fee pub-view">
-    <text class="pub-confirm-fee-label pub-text">合计应付{{payConfirmSummary.tipNote ? '（' + payConfirmSummary.tipNote + '）' : ''}}</text>
+    <text class="pub-confirm-fee-label pub-text">合计应付</text>
     <text class="pub-confirm-fee-num pub-text">¥{{payConfirmSummary.totalText}}</text>
    </view>
    <view class="pub-confirm-actions pub-view">

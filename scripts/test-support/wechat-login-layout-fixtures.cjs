@@ -43,9 +43,9 @@ function scenarios() {
     { id: 'my-incomplete', title: '我的 · 已登录待完善联系资料', page: index, data: { user: { ...user, USER_PROFILE_COMPLETE: false } }, route: '../personal/my_personal', expected: '已登录，发单或接单前完善联系资料' },
     { id: 'my-ready', title: '我的 · 正常账号', page: index, data: { user }, route: '../personal/my_personal', expected: '查看或修改个人资料' },
     { id: 'my-manual-ready', title: '我的 · 手填注册账号', page: index, data: { user: { ...user, USER_MOBILE_VERIFIED: false, allowManualRegistration: true } }, route: '../personal/my_personal', expected: '查看或修改个人资料', absent: ['请授权微信手机号登录'] },
-    { id: 'my-manual-review', title: '我的 · 手填注册待审核', page: index, data: { user: { ...user, USER_MOBILE_VERIFIED: false, USER_STATUS: 0, allowManualRegistration: true } }, route: '../personal/my_personal', expected: '待审核：可发单', absent: ['请授权微信手机号登录'] },
+    { id: 'my-manual-review', title: '我的 · 手填注册待审核', page: index, data: { user: { ...user, USER_MOBILE_VERIFIED: false, USER_STATUS: 0, allowManualRegistration: true } }, route: '../personal/my_personal', expected: '待审核：审核通过后才算注册成功', absent: ['请授权微信手机号登录'] },
     { id: 'my-manual-strict', title: '我的 · 已恢复授权要求', page: index, data: { user: { ...user, USER_MOBILE_VERIFIED: false, allowManualRegistration: false } }, route: '../personal/my_personal', expected: '查看或修改个人资料' },
-    { id: 'my-review', title: '我的 · 等待审核', page: index, data: { user: { ...user, USER_STATUS: 0 } }, route: '../personal/my_personal', expected: '待审核：可发单' },
+    { id: 'my-review', title: '我的 · 等待审核', page: index, data: { user: { ...user, USER_STATUS: 0 } }, route: '../personal/my_personal', expected: '待审核：审核通过后才算注册成功' },
     { id: 'my-disabled', title: '我的 · 账号已停用', page: index, data: { user: { ...user, USER_STATUS: 9 } }, route: '../personal/my_personal', expected: '账号已停用：可重新填写资料提交复审' }
   ];
   const identityCases = [

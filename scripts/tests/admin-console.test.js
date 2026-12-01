@@ -43,15 +43,12 @@ test('dashboard loading is independent of optional service configuration and inc
   pending.resolve(config); await loading;
 });
 
-test('entering order management always selects exceptions even with a completed-status entry parameter', async () => {
-  for (const options of [{}, { status: '9' }, { status: '-1' }, { status: '0' }]) {
-    const h = harness(orderPage, route => route.endsWith('config') ? config : list([]));
-    await h.page.onLoad(options);
-    assert.equal(h.page.data.status, 3);
-    assert.equal(h.calls.find(call => call.route === 'admin/operations_orders').params.status, 3);
-    await h.page.bindStatus(event({ value: 9 }));
-    assert.equal(h.page.data.status, 9);
-    await h.page.bindReset(); assert.equal(h.page.data.status, -1);
+test('订单入口尊重状态参数，普通入口默认全部，异常入口单独筛选', async () => {
+  for (const options of [{}, {status:'9'}, {status:'3'}, {status:'-1'}, {status:'0'}, {status:'-2'}, {status:'-3'}, {status:'bad'}]) {
+    const h=harness(orderPage,route=>route.endsWith('config')?config:list([]));await h.page.onLoad(options);
+    const expected=options.status && options.status!=='bad'?Number(options.status):-1;
+    assert.equal(h.page.data.status,expected);assert.equal(h.calls.find(x=>x.route==='admin/operations_orders').params.status,expected);
+    await h.page.bindReset();assert.equal(h.page.data.status,-1);assert.equal(h.page.data.range,'all');assert.equal(h.page.data.overdue,false);
   }
 });
 
@@ -196,4 +193,44 @@ test('all new templates and shared includes bind real handlers', () => {
     for (const m of markup.matchAll(/<include src="([^"]+)"/g)) markup += fs.readFileSync(path.resolve(mini, route.slice(1), '..', m[1]), 'utf8');
     for (const m of markup.matchAll(/(?:bind|catch):?[\w-]+\s*=\s*["']([\w]+)["']/g)) assert.equal(typeof h.page[m[1]], 'function', route + ': ' + m[1]);
   }
+});
+
+test('工作台、数据统计的订单入口携带正确状态和日期，并由目标页保留至分页和重置',async()=>{
+ const day='2026-11-30';
+ for(const source of ['index/home/admin_home.js','analytics/admin_analytics.js']){
+  const home=harness(source,()=>({}));home.page.setData({overview:{date:day}});
+  for(const entry of [{key:'orders',range:'today_created'},{key:'orders',status:9,range:'today_completed'},{key:'orders',status:-2},{key:'orders',status:3},{key:'orders',overdue:true},{key:'orders',status:-1},{key:'orders',status:9}]){
+   home.page.bindNavigate(event(entry));const url=new URL(home.navigation.at(-1).url,'https://local.invalid');
+   const options=Object.fromEntries(url.searchParams),target=harness(orderPage,route=>route.endsWith('config')?config:list([],1,0));
+   await target.page.onLoad(options);const request=target.calls.find(x=>x.route==='admin/operations_orders').params;
+   assert.equal(request.status,entry.status===undefined?-1:entry.status);assert.equal(request.range,entry.range||'all');assert.equal(request.overdue,!!entry.overdue);
+   if(entry.range){assert.equal(request.date,day);await target.page.bindSort({detail:{value:'2'}});assert.equal(target.calls.at(-1).params.date,day);}
+   await target.page.bindReset();const reset=target.calls.at(-1).params;assert.equal(reset.range,'all');assert.equal(reset.status,-1);assert.equal(reset.date,undefined);
+  }
+ }
+ const markup=fs.readFileSync(path.join(mini,'projects/crun/pages/admin/index/home/admin_home.wxml'),'utf8');
+ assert.match(markup,/data-range="today_created"><view class="ac-stat-label">今日新增订单/);
+ assert.match(markup,/data-status="9" data-range="today_completed"><view class="ac-stat-label">今日完成订单/);
+ assert.match(markup,/data-status="-2"><view class="ac-stat-label">当前进行中/);
+ assert.match(markup,/catchtap="bindNavigate" data-key="users" data-status="0"/);
+});
+
+test('用户和反馈入口的空参数不能误选待审核或待处理，合法零值仍有效',async()=>{
+ for(const route of ['user/list/admin_user_list.js','feedback/list/admin_feedback_list.js'])for(const value of [undefined,null,'',' ','0',0,1,'invalid']){
+  const h=harness(route,()=>list([]));await h.page.onLoad({status:value});
+  assert.equal(h.page.data.status,value===0||value==='0'?0:value===1?1:-1);
+ }
+ const h=harness('operations/admin_operations.js');await h.page.onLoad({tab:'orders',status:9,range:'today_completed',date:'2026-11-30',overdue:'false'});
+ assert.match(h.navigation[0].url,/range=today_completed/);assert.match(h.navigation[0].url,/date=2026-11-30/);
+});
+
+test('完成日期、状态与仅看超时不留下互相冲突的隐藏筛选',async()=>{
+ const h=harness(orderPage,route=>route.endsWith('config')?config:list([]));
+ await h.page.onLoad({status:'3',range:'today_completed',date:'2026-11-30',overdue:'true'});
+ assert.equal(h.page.data.status,9);assert.equal(h.page.data.overdue,false);
+ await h.page.bindStatus(event({value:0}));assert.equal(h.page.data.range,'all');assert.equal(h.page.data.status,0);
+ await h.page.bindOverdue({detail:{value:true}});assert.equal(h.page.data.status,-1);assert.equal(h.page.data.overdue,true);
+ await h.page.bindRange({detail:{value:2}});assert.equal(h.page.data.status,9);assert.equal(h.page.data.overdue,false);
+ await h.page.bindOverdue({detail:{value:true}});assert.equal(h.page.data.range,'all');assert.equal(h.page.data.status,-1);
+ await h.page.bindStatus(event({value:99}));assert.equal(h.page.data.overdue,false);
 });

@@ -220,3 +220,5 @@ page { background: #f3f6fb; }
 .delivery-page .od-modify-from { color: #8c9bb0; text-decoration: line-through; }
 .delivery-page .od-modify-to { color: #285b97; font-weight: 600; }
 .delivery-page .od-fee-tip { margin-left: 12rpx; padding: 2rpx 12rpx; border-radius: 8rpx; background: #fff6e8; color: #b0640f; font-size: 22rpx; }
+
+.delivery-page .od-secondary-contact { word-break: break-all; }

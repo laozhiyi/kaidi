@@ -17,5 +17,5 @@ Page({
   },
   bindBack() { UI.back('settings'); },
   bindStatus(e) { UI.go('orders', { status: e.currentTarget.dataset.status }); },
-  bindNavigate(e) { const { key, status, overdue } = e.currentTarget.dataset; UI.go(key, { status, overdue }); }
+  bindNavigate(e) { const { key, status, overdue, range } = e.currentTarget.dataset; UI.go(key, { status, overdue, range, ...(range ? { date: this.data.overview && this.data.overview.date || this.data.dateText || UI.time(Date.now()).slice(0,10) } : {}) }); }
 });

@@ -6,7 +6,7 @@ Page({
     const destinations = { overview: 'home', orders: 'orders', feedback: 'feedback', config: 'settings' };
     this._target = Object.prototype.hasOwnProperty.call(destinations, options.tab) ? destinations[options.tab] : 'home';
     this._params = {};
-    if (options.status !== undefined) this._params.status = options.status;
+    for (const key of ['status','overdue','range','date']) if (options[key] !== undefined) this._params[key] = options[key];
     if (options.id && this._target === 'orders') { this._target = 'order'; this._params.id = options.id; }
     if (options.id && this._target === 'feedback') { this._target = 'feedbackDetail'; this._params.id = options.id; }
     return this.bindRetry();

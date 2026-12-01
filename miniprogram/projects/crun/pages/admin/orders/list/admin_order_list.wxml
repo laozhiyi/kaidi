@@ -1,9 +1,10 @@
 <view wx:if="{{isAdmin}}" class="ac-page">
   <view class="ac-eyebrow">业务管理 / 订单</view>
-  <view class="ac-heading"><view><view class="ac-title">订单管理</view><view class="ac-subtitle">默认查看异常订单，及时跟进处理</view></view><button wx:if="{{!isServiceAdmin}}" class="ac-secondary ac-small" bindtap="bindExport">导出订单</button></view>
+  <view class="ac-heading"><view><view class="ac-title">订单管理</view><view class="ac-subtitle">按状态、日期与超时情况筛选订单</view></view><button wx:if="{{!isServiceAdmin}}" class="ac-secondary ac-small" bindtap="bindExport">导出订单</button></view>
   <view class="ac-search"><text class="icon-search ac-search-icon"></text><input value="{{searchDraft}}" bindinput="bindInput" bindconfirm="bindSearch" confirm-type="search" maxlength="50" placeholder="搜索订单编号或任务名称" /><button class="ac-secondary ac-small" bindtap="bindSearch">搜索</button></view>
   <scroll-view scroll-x class="ac-tabs"><view wx:for="{{statuses}}" wx:key="value" class="ac-tab {{status===item.value?'active':''}}" bindtap="bindStatus" data-value="{{item.value}}">{{item.label}}</view></scroll-view>
   <view class="ac-filter-row"><picker class="ac-filter" range="{{campuses}}" value="{{campusIndex}}" bindchange="bindCampus"><view class="ac-filter-value"><text>{{campuses[campusIndex]}}</text><text>⌄</text></view></picker><picker class="ac-filter" range="{{sortLabels}}" value="{{sortIndex}}" bindchange="bindSort"><view class="ac-filter-value"><text>{{sortLabels[sortIndex]}}</text><text>⌄</text></view></picker></view>
+  <view class="ac-filter-row"><picker class="ac-filter" range="{{rangeLabels}}" value="{{rangeIndex}}" bindchange="bindRange"><view class="ac-filter-value"><text>{{rangeLabels[rangeIndex]}}</text><text>⌄</text></view></picker><picker wx:if="{{range !== 'all'}}" class="ac-filter" mode="date" value="{{date}}" bindchange="bindDate"><view class="ac-filter-value"><text>{{date}}</text><text>⌄</text></view></picker></view>
   <view wx:if="{{campusError}}" class="ac-notice amber" bindtap="loadCampuses">校区选项未能读取，点击重试；仍可查询订单。</view>
   <view class="ac-filter-summary"><view class="ac-overdue"><switch checked="{{overdue}}" bindchange="bindOverdue" color="#397bc8" /> <text>仅看超时</text></view><text class="ac-link" bindtap="bindReset">重置筛选</text></view>
   <view class="ac-filter-summary"><text>{{loading?'正在查询…':'共 '+total+' 笔订单'}}</text><text wx:if="{{search}}">关键词：{{search}}</text></view>

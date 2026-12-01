@@ -45,6 +45,12 @@ class MailService extends Base {
   if (!profileRules.isReady(user)) this.AppError('请先微信登录并补全个人资料');
   return user;
  }
+ // 联系电话只能使用账号登记号码；在事务内用最新用户资料核对。
+ _assertOrderPhone(user, phone) {
+  const registered = String(user.USER_MOBILE || '').trim();
+  if (!/^1[3-9][0-9]{9}$/.test(registered) || String(phone || '').trim() !== registered) this.AppError('订单手机号须使用注册手机号，不可修改，请刷新后重试');
+  return registered;
+ }
  _request(value) { if (typeof value !== 'string' || !/^[a-zA-Z0-9_-]{16,100}$/.test(value)) this.AppError('请求标识无效，请刷新后重试'); return value; }
  _isExceptionApplicant(mail, userId) {
   const exception = mail.MAIL_EXCEPTION;
@@ -134,7 +140,7 @@ class MailService extends Base {
    await store.limitInTransaction(tx,this.getProjectId(),userId,'publish',10,60000);
    const config = await new ConfigService().getConfig(tx);
    if (config.paymentMode === 'unavailable') this.AppError('微信支付暂不可用，订单未发布，请联系管理员');
-   const normalized=rules.validateForms(input.forms,config,Date.now());rules.requireOpen(config,Date.now());
+   const normalized=rules.validateForms(input.forms,config,Date.now());this._assertOrderPhone(currentUser,normalized.obj.tel);rules.requireOpen(config,Date.now());
    await this._quota(tx,userId,'poster',id,true,config.maxOpenOrders,seed);
    const orderNo = 'MAIL' + id.slice(0, 28);
    const mail = { _id:id,_pid:this.getProjectId(),MAIL_ID:orderNo,MAIL_PUBLISH_FINGERPRINT:fingerprint,MAIL_STATUS:['wechat','adapay'].includes(config.paymentMode) ? -1 : 0,MAIL_USER_ID:userId,MAIL_USER_NAME:user.USER_NAME,MAIL_ACCEPT_USER_ID:'',MAIL_ORDER:9999,MAIL_CATE_ID:rules.SERVICES[normalized.obj.serviceType].id,MAIL_CATE_NAME:rules.SERVICES[normalized.obj.serviceType].name,MAIL_OBJ:normalized.obj,MAIL_FORMS:normalized.forms,MAIL_END_TIME:normalized.endTime,MAIL_EXPECT_START:normalized.expectStart,MAIL_EXPECT_TIME:normalized.expectTime,MAIL_TOTAL_FEE:normalized.totalFee,MAIL_PAYMENT_MODE:config.paymentMode,MAIL_PAY_NO:['wechat','adapay'].includes(config.paymentMode) ? orderNo : '',MAIL_PAY_STATUS:0,MAIL_ADD_TIME:now,MAIL_ACCEPT_TIME:0,MAIL_OVER_TIME:0,MAIL_DELIVERY_MINUTES:normalized.obj.urgent ? config.urgentMinutes : config.deliveryMinutes };
@@ -219,6 +225,28 @@ class MailService extends Base {
    newPoints = [String(nextObj.address1 || '').trim()].filter(Boolean);
   }
   const changeList = [];
+  const timePatch = {};
+  if (input.riderGender !== undefined) {
+   if (serviceType !== 'take' || !['any','male','female'].includes(input.riderGender)) this.AppError('骑手性别限制无效');
+   if (input.riderGender !== (oldObj.riderGender || 'any')) this.AppError('骑手接单后不可修改性别限制');
+  }
+  if (input.upstairs !== undefined) {
+   if (serviceType !== 'take' || typeof input.upstairs !== 'boolean') this.AppError('是否上楼须为有效选项');
+   nextObj.upstairs = input.upstairs;
+   if (nextObj.upstairs !== !!oldObj.upstairs) changeList.push('送上楼：' + (nextObj.upstairs ? '需要' : '不需要') + '（原订单金额不变）');
+  }
+  if (input.formEnd !== undefined && String(input.formEnd).trim()) {
+   const raw = rules.text(input.formEnd,'期望送达时间',60,true), parts = raw.split(/\s*~\s*/);
+   const start = rules.wallTime(parts[0]), end = rules.wallTime(parts[1] === undefined ? parts[0] : parts[1]);
+   if (parts.length > 2 || !Number.isFinite(start) || !Number.isFinite(end) || end < start) this.AppError('请选择有效的期望送达时间段');
+   if (start !== Number(mail.MAIL_EXPECT_START) || end !== Number(mail.MAIL_EXPECT_TIME)) {
+    if (state !== 1 || Number(mail.MAIL_PICKUP_TIME) > 0) this.AppError('取件后不可修改期望送达时间');
+    const now = Date.now();
+    if (start <= now || end <= now || end > now + 7*86400000 || end-start < 10*60000) this.AppError('新的期望送达时间须在未来7天内，区间至少10分钟');
+    Object.assign(timePatch,{MAIL_EXPECT_START:start,MAIL_EXPECT_TIME:end,MAIL_DUE_TIME:end,MAIL_OVERDUE_NOTIFIED:false});
+    changeList.push('期望送达时间：' + raw);
+   }
+  }
   if (pickupChanged) changeList.push('取件点：' + (oldObj.address1 || '') + ' → ' + (nextObj.address1 || ''));
   if (proofChanged) changeList.push('取件码/截图已更新');
   if (nextObj.address2 !== String(oldObj.address2 || '') || (nextObj.addressPhase || '') !== String(oldObj.addressPhase || '')) changeList.push('送达地址：' + nextObj.address2);
@@ -226,6 +254,9 @@ class MailService extends Base {
   if (String(nextObj.desc || '') !== String(oldObj.desc || '')) changeList.push('备注已更新');
   if (!changeList.length) this.AppError('订单信息未发生变化');
   const patchMap = { address1: nextObj.address1, address2: nextObj.address2, addressPhase: nextObj.addressPhase || '', poster: nextObj.poster, tel: nextObj.tel, tel2: nextObj.tel2 || '', desc: nextObj.desc || '', code: nextObj.code || '', img: nextObj.imgUrls || [], packages: nextObj.packages || [] };
+  if (input.riderGender !== undefined) patchMap.riderGender=nextObj.riderGender;
+  if (input.upstairs !== undefined) patchMap.upstairs=nextObj.upstairs;
+  if (input.formEnd !== undefined && String(input.formEnd).trim()) patchMap.formEnd=String(input.formEnd).trim();
   const existing = Array.isArray(mail.MAIL_FORMS) ? mail.MAIL_FORMS : [];
   const nextForms = existing.filter(item => item && item.mark !== 'addressPhase' && (!Object.prototype.hasOwnProperty.call(patchMap, item.mark))).map(item => ({ ...item }));
   for (const item of existing) {
@@ -234,8 +265,11 @@ class MailService extends Base {
    }
   }
   if (nextObj.addressPhase) nextForms.push({ mark: 'addressPhase', title: '所在地点', type: 'text', val: nextObj.addressPhase });
+  for (const [mark,title,type] of [['riderGender','骑手性别','text'],['upstairs','送上楼','switch'],['formEnd','期望送达时间','date']]) {
+   if (Object.prototype.hasOwnProperty.call(patchMap,mark) && !nextForms.some(item=>item.mark===mark)) nextForms.push({mark,title,type,val:patchMap[mark]});
+  }
   const acrossStation = state === 1 && pickupChanged && rules.pickupChangedAcrossStation(oldPoints, newPoints, config.locations && config.locations.pickupStations);
-  return { nextObj, nextForms, summary: changeList.join('；'), acrossStation };
+  return { nextObj, nextForms, timePatch, summary: changeList.join('；'), acrossStation, needsConfirmation: acrossStation || Object.keys(timePatch).length > 0 };
  }
  async _change(userId, id, action, input = {}, adminId = '') {
   this._request(input.requestId); if (typeof id !== 'string' || !id || id.length > 100) this.AppError('订单标识无效');
@@ -282,7 +316,7 @@ class MailService extends Base {
     mail.MAIL_DUE_TIME = expectEnd > now ? expectEnd : now + (mail.MAIL_DELIVERY_MINUTES || config.deliveryMinutes) * 60000;
    } else if (action === 'pickup') {
     if (!rider || state !== 1) this.AppError('仅已接单订单可确认取件');
-    if (mail.MAIL_MODIFY_REQUEST && mail.MAIL_MODIFY_REQUEST.status === 'pending') this.AppError('发布者有待确认的跨驿站改址申请，请先同意或不同意后再取件');
+    if (mail.MAIL_MODIFY_REQUEST && mail.MAIL_MODIFY_REQUEST.status === 'pending') this.AppError('发布者有待确认的订单修改申请，请先处理后再取件');
     if (mail.MAIL_PRICE_ADJUST && mail.MAIL_PRICE_ADJUST.status === 'awaiting_payment') this.AppError('发布人正在支付补差价，请等待补差价完成或让对方取消后再取件');
     // 取件须留证：照片（最多10张）与视频（1段15秒）二选一，有其一即可。
     const proof = rules.images(input.images || []), video = rules.videos(input.videos || [])[0] || '';
@@ -365,47 +399,69 @@ class MailService extends Base {
      : { recipients: [mail.MAIL_USER_ID], title: '骑手已释放订单', content: '释放理由：' + note + '。' + (mail.MAIL_END_TIME > now ? '订单已恢复为待接单，等待其他骑手接单。' : '订单已过接单截止时间，将按过期处理。') };
    } else if (action === 'modify') {
     if (!poster || ![1, 4].includes(state)) this.AppError('仅发布者可在骑手接单后、配送中修改订单信息');
-    if (mail.MAIL_MODIFY_REQUEST && mail.MAIL_MODIFY_REQUEST.status === 'pending') this.AppError('已有待骑手确认的跨驿站改址申请，请等待骑手处理或先释放/取消订单');
-    const built = this._buildModifyPatch(mail, input, config);
-    if (built.acrossStation) {
+    if (mail.MAIL_MODIFY_REQUEST && mail.MAIL_MODIFY_REQUEST.status === 'pending') this.AppError('已有待骑手确认的订单修改申请，请等待骑手处理或先释放/取消订单');
+    const registeredPhone = this._assertOrderPhone(currentUser, input.tel === undefined ? currentUser.USER_MOBILE : input.tel);
+    const built = this._buildModifyPatch(mail, { ...input, tel: registeredPhone }, config);
+    if (built.needsConfirmation) {
+     if (Number(mail.MAIL_PICKUP_TIME) > 0) this.AppError('取件后不可申请修改取件点或期望送达时间');
+     let releaseEndTime = 0;
+     if (input.releaseEndAt) {
+      releaseEndTime = rules.wallTime(rules.text(input.releaseEndAt,'释放后接单截止时间',30,true));
+      if (!Number.isFinite(releaseEndTime) || releaseEndTime <= now || releaseEndTime > now+7*86400000) this.AppError('释放后接单截止时间须在未来7天内');
+      const expectEnd = built.timePatch.MAIL_EXPECT_TIME || mail.MAIL_EXPECT_TIME;
+      if (expectEnd > 0 && releaseEndTime > expectEnd) this.AppError('接单截止时间不能晚于最晚送达时间');
+     }
      const oldObj = mail.MAIL_OBJ || {};
      mail.MAIL_MODIFY_REQUEST = {
-      status: 'pending', patch: built.nextObj, forms: built.nextForms, summary: built.summary,
+      status: 'pending', patch: built.nextObj, forms: built.nextForms, timePatch: built.timePatch, summary: built.summary,
+      timeChanged: Object.keys(built.timePatch).length > 0, acrossStation: built.acrossStation, releaseEndTime,
+      oldExpectStart: Number(mail.MAIL_EXPECT_START)||0, oldExpectTime: Number(mail.MAIL_EXPECT_TIME)||0,
+      newExpectStart: built.timePatch.MAIL_EXPECT_START || Number(mail.MAIL_EXPECT_START)||0, newExpectTime: built.timePatch.MAIL_EXPECT_TIME || Number(mail.MAIL_EXPECT_TIME)||0,
       oldPickup: oldObj.address1 || '', newPickup: built.nextObj.address1 || '',
       oldAddress2: oldObj.address2 || '', newAddress2: built.nextObj.address2 || '', at: now
      };
      recordAction = 'modify_propose';
      note = built.summary;
-     message = { recipients: [mail.MAIL_ACCEPT_USER_ID], title: '发布者申请跨驿站修改取件地址',
-      content: '取件点拟由「' + (oldObj.address1 || '') + '」改为「' + (built.nextObj.address1 || '') + '」，请前往订单详情同意或不同意（不同意将释放订单）' };
+     message = { recipients: [mail.MAIL_ACCEPT_USER_ID], title: '发布者申请修改订单',
+      content: built.summary + '。请前往订单详情确认；不同意将释放订单，已过接单截止则取消退款。' };
      extraResult = { mode: 'pending_rider', summary: built.summary };
     } else {
-     mail.MAIL_OBJ = built.nextObj; mail.MAIL_FORMS = built.nextForms;
+     mail.MAIL_OBJ = built.nextObj; mail.MAIL_FORMS = built.nextForms; Object.assign(mail,built.timePatch);
      note = built.summary;
      message = { recipients: [mail.MAIL_ACCEPT_USER_ID], title: '发布者已修改订单信息', content: built.summary };
      extraResult = { mode: 'applied', summary: built.summary };
     }
    } else if (action === 'modify_respond') {
-    if (!rider || state !== 1) this.AppError('仅接单骑手可在取件前处理跨驿站改址申请');
+    if (!rider || state !== 1 || Number(mail.MAIL_PICKUP_TIME) > 0) this.AppError('仅接单骑手可在取件前处理订单修改申请');
     const pending = mail.MAIL_MODIFY_REQUEST;
-    if (!pending || pending.status !== 'pending') this.AppError('没有待处理的跨驿站改址申请');
+    if (!pending || pending.status !== 'pending') this.AppError('没有待处理的订单修改申请');
     if (!['agree', 'reject'].includes(input.decision)) this.AppError('处理方式无效');
     const agree = input.decision === 'agree';
+    if (agree && pending.timeChanged && Number(pending.newExpectTime) <= now) this.AppError('申请的送达时间已过，请选择不同意并释放订单');
     mail.MAIL_OBJ = pending.patch; mail.MAIL_FORMS = pending.forms;
+    Object.assign(mail,pending.timePatch || {});
     mail.MAIL_MODIFY_REQUEST = { ...pending, status: agree ? 'agreed' : 'rejected', respondedAt: now };
     if (agree) {
      recordAction = 'modify_agree';
-     note = '同意跨驿站改址：' + pending.summary;
-     message = { recipients: [mail.MAIL_USER_ID], title: '骑手已同意修改地址', content: '骑手已同意跨驿站修改（' + pending.summary + '），订单将继续配送' };
+     note = '同意订单修改：' + pending.summary;
+     message = { recipients: [mail.MAIL_USER_ID], title: '骑手已同意修改订单', content: '骑手已同意修改（' + pending.summary + '），订单将继续配送' };
      extraResult = { mode: 'agreed' };
     } else {
      recordAction = 'modify_reject';
      mail.MAIL_STATUS = 0; mail.MAIL_ACCEPT_USER_ID = ''; mail.MAIL_ACCEPT_USER_NAME = ''; mail.MAIL_ACCEPT_TIME = 0; mail.MAIL_DUE_TIME = 0;
      if (Number.isSafeInteger(mail.MAIL_TOTAL_FEE) && mail.MAIL_TOTAL_FEE > 0) mail.MAIL_OBJ = { ...(mail.MAIL_OBJ || {}), price: mail.MAIL_TOTAL_FEE / 100 };
      await this._quota(tx, oldRider, 'rider', id, false, config.maxActiveOrders);
-     note = '不同意跨驿站改址，订单已释放：' + pending.summary;
-     message = { recipients: [mail.MAIL_USER_ID], title: '骑手未同意改址，订单已释放', content: '骑手不同意跨驿站修改取件地址，订单已按新地址恢复为待接单状态，等待其他骑手接单' };
-     extraResult = { mode: 'released' };
+     const originalCutoff = mail.MAIL_END_TIME;
+     if (Number(pending.releaseEndTime) > now) mail.MAIL_END_TIME = Number(pending.releaseEndTime);
+     if (pending.timeChanged && Number(mail.MAIL_EXPECT_TIME) > 0) mail.MAIL_END_TIME = Math.min(mail.MAIL_END_TIME, Number(mail.MAIL_EXPECT_TIME));
+     if (mail.MAIL_END_TIME !== originalCutoff) {
+      mail.MAIL_FORMS = (mail.MAIL_FORMS || []).filter(x=>x.mark !== 'endAt').concat({mark:'endAt',title:'接单截止时间',type:'date',val:new Date(mail.MAIL_END_TIME+8*3600000).toISOString().slice(0,16).replace('T',' ')});
+     }
+     const expired = mail.MAIL_END_TIME <= now;
+     if (expired) mail.MAIL_STATUS = 99;
+     note = '不同意订单修改，订单已' + (expired ? '过期取消' : '释放') + '：' + pending.summary;
+     message = { recipients: [mail.MAIL_USER_ID], title: expired ? '订单已过期取消' : '骑手未同意修改，订单已释放', content: expired ? '骑手未同意修改，且接单截止时间已过，已取消订单；已付款项将申请原路退回。' : '骑手未同意修改，订单已按新要求恢复待接单，等待其他骑手接单。' };
+     extraResult = { mode: expired ? 'cancelled' : 'released' };
     }
    } else if (action === 'deliver') {
     if (!rider || state !== 4) this.AppError('仅配送中的接单人可提交送达');
@@ -482,6 +538,7 @@ class MailService extends Base {
     if (mail.MAIL_END_TIME <= now) this.AppError('订单已过期，无法编辑');
     if (!['offline','wechat','adapay'].includes(mail.MAIL_PAYMENT_MODE)) this.AppError('旧支付订单不可编辑，请联系管理员核对');
     const normalized = rules.validateForms(input.forms,config,now);
+    this._assertOrderPhone(currentUser,normalized.obj.tel);
     const oldObj = mail.MAIL_OBJ || {};
     if (normalized.obj.serviceType !== (oldObj.serviceType || 'take')) this.AppError('不能修改订单服务类型');
     const baseFee = Number(mail.MAIL_BASE_FEE || mail.MAIL_TOTAL_FEE);
@@ -489,10 +546,18 @@ class MailService extends Base {
      ? mail.MAIL_SUPPLEMENT_PAYMENTS.filter(x => x && ['paid', 'settled'].includes(x.status)).reduce((sum, x) => sum + Number(x.amount || 0), 0)
      : 0;
     if (mail.MAIL_PAYMENT_MODE !== 'offline') {
+     if (normalized.obj.serviceType === 'take') {
+      const paidTip=Math.round((Number(oldObj.tip)||0)*100), nextTip=Math.round((Number(normalized.obj.tip)||0)*100);
+      if (nextTip !== (normalized.obj.upstairs ? paidTip : 0) || normalized.totalFee-nextTip !== baseFee-paidTip) this.AppError('已支付订单不能修改费用，请保持原金额不变');
+      // Service requirements can change; retain the original paid fee allocation.
+      normalized.totalFee=baseFee; normalized.obj.price=baseFee/100; normalized.obj.tip=paidTip/100;
+      normalized.ruleSnapshot.totalFee=baseFee;
+      for(const field of normalized.forms)if(field.mark==='tip')field.val=paidTip/100;
+     }
      if (normalized.totalFee !== baseFee) this.AppError('已支付订单不能修改费用，请保持原金额不变');
      if (normalized.obj.serviceType !== 'buy') {
       if (normalized.obj.small !== Number(oldObj.small || 0) || normalized.obj.medium !== Number(oldObj.medium || 0) || normalized.obj.large !== Number(oldObj.large || 0)
-       || !!normalized.obj.upstairs !== !!oldObj.upstairs || Math.round((Number(normalized.obj.tip) || 0) * 100) !== Math.round((Number(oldObj.tip) || 0) * 100)) {
+       || Math.round((Number(normalized.obj.tip) || 0) * 100) !== Math.round((Number(oldObj.tip) || 0) * 100)) {
        this.AppError('已支付订单不能修改包裹件数或费用，请保持原规格不变');
       }
      }

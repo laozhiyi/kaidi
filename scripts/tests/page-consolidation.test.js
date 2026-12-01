@@ -15,7 +15,7 @@ function harness(file, get, options = {}) {
   let definition;
   const calls = [], navigation = [], errors = [], patches = [];
   const wx = {
-    setNavigationBarTitle: value => navigation.push(value), navigateTo: value => { navigation.push(value); if (value.complete) value.complete(); }, redirectTo: value => navigation.push(value),
+    setNavigationBarTitle: value => navigation.push(value), navigateTo: value => { navigation.push(value); if (value.success) value.success(); if (value.complete) value.complete(); }, redirectTo: value => navigation.push(value),
     pageScrollTo() {}, stopPullDownRefresh() {}, showToast() {}, showModal(value) { if (value.success) value.success({ confirm: true }); }, previewImage() {}
   };
   const ops = {
@@ -108,13 +108,16 @@ test('unloading ignores pending notification responses', async () => {
   h.page.onLoad(); const load = h.page.onShow(); await tick(); h.page.onUnload(); const count = h.patches.length;
   wait.resolve({ list: [], hasMore: false }); await load; assert.equal(h.patches.length, count);
 });
-test('linked messages wait for destination acknowledgement and feedback links take priority', async () => {
+test('linked messages acknowledge the full-text dialog before opening related feedback', async () => {
   const h = harness(userPage, () => ({})); h.page._visible = true;
   h.page.setData({ list: [{ _id: 'notice', read: false, feedbackId: 'fb?1', orderId: 'order' }] });
   await h.page.bindRead(event({ id: 'notice' }));
-  assert.equal(h.page.data.list[0].read, false);
-  assert.equal(h.calls.length, 0);
+  assert.equal(h.page.data.list[0].read, true);
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.navigation.length, 0);
+  await h.page.bindViewRelated();
   assert.equal(h.navigation[0].url, '/projects/crun/pages/feedback/detail/feedback_detail?id=fb%3F1&notificationId=notice');
+  h.page.bindCloseMessage();
   h.page.setData({ list: [{ _id: 'operations-result', read: false }] }); await h.page.bindRead(event({ id: 'operations-result' }));
   assert.equal(h.page.data.list[0].read, true); assert.equal(h.navigation.length, 1);
 });

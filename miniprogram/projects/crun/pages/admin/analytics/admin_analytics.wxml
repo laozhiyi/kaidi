@@ -14,8 +14,8 @@
       </view>
     </view>
     <view class="ac-stat-grid">
-      <view class="ac-stat"><view class="ac-stat-label">今日新增订单</view><view class="ac-number">{{overview.todayOrders}}</view><view class="ac-stat-note">北京时间 00:00 起</view></view>
-      <view class="ac-stat"><view class="ac-stat-label">今日完成订单</view><view class="ac-number ac-text-green">{{overview.todayCompleted}}</view><view class="ac-stat-note">按订单完成时间统计</view></view>
+      <view class="ac-stat" bindtap="bindNavigate" data-key="orders" data-range="today_created"><view class="ac-stat-label">今日新增订单</view><view class="ac-number">{{overview.todayOrders}}</view><view class="ac-stat-note">北京时间 00:00 起</view></view>
+      <view class="ac-stat" bindtap="bindNavigate" data-key="orders" data-status="9" data-range="today_completed"><view class="ac-stat-label">今日完成订单</view><view class="ac-number ac-text-green">{{overview.todayCompleted}}</view><view class="ac-stat-note">按订单完成时间统计</view></view>
     </view>
     <view class="ac-card">
       <view class="ac-section-head"><text class="ac-section-title">订单状态分布</text><text class="ac-muted">点击查看订单</text></view>
@@ -23,7 +23,7 @@
         <view class="ac-distribution-head"><view class="ac-distribution-label"><view class="ac-distribution-dot {{item.tone}}"></view><text>{{item.label}}</text></view><view class="ac-distribution-data"><text class="ac-distribution-count">{{item.value}} 单</text><text class="ac-distribution-percent">{{item.percent}}%</text><text class="ac-chevron">›</text></view></view>
         <view class="ac-chart-track"><view class="ac-chart-bar {{item.tone}}" style="width: {{item.percent}}%;"></view></view>
       </view>
-      <view class="ac-field-hint">{{overview.total?'占比按全部订单计算，包含已取消订单。':'暂无订单，产生业务后将展示实际数据。'}}</view>
+      <view class="ac-field-hint">{{overview.total?'占比按全部订单计算，包含待支付与已取消订单。':'暂无订单，产生业务后将展示实际数据。'}}</view>
     </view>
     <view class="ac-card">
       <view class="ac-section-head"><text class="ac-section-title">运营待办</text><text class="ac-muted">及时跟进</text></view>

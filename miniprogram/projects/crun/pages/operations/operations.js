@@ -12,7 +12,8 @@ Page({
   data: {
     loading: false, error: false, config: null,
     list: [], page: 0, hasMore: false, nextCursor: null, unreadOnly: false,
-    unreadCount: 0, summaryLoaded: false, summaryError: false, hasUpdates: false, markingAll: false
+    unreadCount: 0, summaryLoaded: false, summaryError: false, hasUpdates: false, markingAll: false,
+    messageDetail: null, relatedLoading: false, relatedHint: '', relatedUnavailable: false
   },
   onLoad() { ProjectBiz.initPage(this); wx.setNavigationBarTitle({ title: '消息中心' }); },
   async onShow() {
@@ -33,7 +34,8 @@ Page({
     this._visible = false; this._seq = (this._seq || 0) + 1; this._readSequence = (this._readSequence || 0) + 1;
     this._reading = false;
     if (this._stopMessages) this._stopMessages(); this._stopMessages = null;
-    this.setData({ loading: false });
+    this._relatedSequence = (this._relatedSequence || 0) + 1;
+    this.setData({ loading: false, messageDetail: null, relatedLoading: false, relatedHint: '', relatedUnavailable: false });
   },
   onUnload() { this._unloaded = true; this.onHide(); },
   async onPullDownRefresh() {
@@ -78,28 +80,61 @@ Page({
   async bindRead(e) {
     const data = e.currentTarget.dataset;
     const item = this.data.list.find(row => data.key ? row.key === data.key : row._id === data.id);
-    if (!item || this._reading || this.data.markingAll) return;
-    this._reading = true;
-    const sequence = this._readSequence = (this._readSequence || 0) + 1;
+    if (!item || this._reading || this.data.messageDetail || this.data.markingAll) return;
     const url = Notifications.messageUrl(item);
-    if (url) {
-      // The destination acknowledges only after its detail has loaded and rendered.
-      wx.navigateTo({ url,
-        fail: () => wx.showToast({ title: '页面打开失败，请重试', icon: 'none' }),
-        complete: () => { if (sequence === this._readSequence) this._reading = false; }
-      });
+    // 公告摘要不是文章全文，仍在文章成功展示后确认已读。
+    if (item.kind === 'news' || item.newsId) {
+      this._reading = true;
+      wx.navigateTo({ url, fail: () => wx.showToast({ title: '页面打开失败，请重试', icon: 'none' }),
+        complete: () => { this._reading = false; } });
       return;
     }
+    this._reading = true;
+    const sequence = this._readSequence = (this._readSequence || 0) + 1;
+    const relatedKind = item.chat ? 'chat' : item.reputation ? 'reputation' : item.feedbackId ? 'feedback' : item.orderId ? 'order' : '';
+    const relatedLabel = { order: '查看订单', feedback: '查看处理详情', reputation: '查看信誉分', chat: '查看回复' }[relatedKind] || '';
     try {
-      const viewed = await new Promise(resolve => wx.showModal({ title: item.title, content: item.content || '暂无补充内容',
-        showCancel: false, confirmText: '我知道了', success: () => resolve(true), fail: () => resolve(false) }));
-      if (!viewed || !this._visible || sequence !== this._readSequence) return;
-      await Notifications.markRead(item._id, item.kind || 'notification');
-      if (this._visible && sequence === this._readSequence) this.setData({ list: this.data.unreadOnly
-        ? this.data.list.filter(row => row._id !== item._id || row.kind !== item.kind)
-        : this.data.list.map(row => row._id === item._id && row.kind === item.kind ? { ...row, read: true } : row) });
-    } catch (error) { if (this._visible) Ops.error(error); }
+      // 先将消息全文渲染到弹层，已读不依赖关联订单是否还可访问。
+      await new Promise(resolve => this.setData({ messageDetail: { ...item, relatedKind, relatedLabel, relatedUrl: url },
+        relatedLoading: false, relatedHint: '', relatedUnavailable: false }, resolve));
+      if (!this._visible || sequence !== this._readSequence || item.read) return;
+      const acknowledged = await Notifications.markRead(item._id, item.kind || 'notification');
+      if (acknowledged === false || !this._visible || sequence !== this._readSequence) return;
+      const same = row => row._id === item._id && (row.kind || 'notification') === (item.kind || 'notification');
+      this.setData({ list: this.data.unreadOnly ? this.data.list.filter(row => !same(row))
+        : this.data.list.map(row => same(row) ? { ...row, read: true } : row) });
+    } catch (error) { if (this._visible && sequence === this._readSequence) Ops.error(error); }
     finally { if (sequence === this._readSequence) this._reading = false; }
+  },
+  bindStopTouch() {},
+  bindCloseMessage() {
+    this._readSequence = (this._readSequence || 0) + 1;
+    this._relatedSequence = (this._relatedSequence || 0) + 1;
+    this._reading = false;
+    this.setData({ messageDetail: null, relatedLoading: false, relatedHint: '', relatedUnavailable: false });
+  },
+  async bindViewRelated() {
+    const item = this.data.messageDetail;
+    if (!item || !item.relatedUrl || this.data.relatedLoading || this.data.relatedUnavailable) return;
+    const sequence = this._relatedSequence = (this._relatedSequence || 0) + 1;
+    const current = () => this._visible && sequence === this._relatedSequence && this.data.messageDetail;
+    this.setData({ relatedLoading: true, relatedHint: '' });
+    try {
+      if (item.relatedKind === 'order') {
+        const mail = await Ops.get('mail/view', { id: item.orderId });
+        if (!current()) return;
+        if (!mail || !mail._id || !(mail.mypost || mail.myaccept)) {
+          this.setData({ relatedUnavailable: true, relatedHint: '关联订单已取消或暂不可查看，消息内容仍保留。' });
+          return;
+        }
+      }
+      if (!current()) return;
+      const opened = await new Promise(resolve => wx.navigateTo({ url: item.relatedUrl,
+        success: () => resolve(true), fail: () => resolve(false) }));
+      if (!opened && current()) this.setData({ relatedHint: '页面暂时无法打开，请稍后重试。' });
+    } catch (error) {
+      if (current()) this.setData({ relatedHint: '关联内容暂时无法打开，请稍后重试。消息仍可查看。' });
+    } finally { if (current()) this.setData({ relatedLoading: false }); }
   },
   async bindReadAll() {
     if (this.data.markingAll || this._reading || !this.data.unreadCount) return;

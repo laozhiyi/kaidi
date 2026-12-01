@@ -19,7 +19,7 @@ Page({
     const seq = this._seq = (this._seq || 0) + 1;
     this.setData({ loading: true, error: '', configError: false });
     const overview = Ops.get('admin/operations_overview').then(data => {
-      if (this._visible && seq === this._seq) this.setData({ overview: UI.summary(data) });
+      if (this._visible && seq === this._seq) this.setData({ overview: UI.summary(data), dateText: data.date || UI.time(Date.now()).slice(0,10) });
     }).catch(error => { if (this._visible && seq === this._seq) this.setData({ error: UI.message(error) }); })
       .finally(() => { if (this._visible && seq === this._seq) this.setData({ loading: false }); });
     const config = Ops.get('admin/operations_config').then(data => {
@@ -43,7 +43,7 @@ Page({
     });
   },
   bindNavigate(e) {
-    const { key, status, overdue } = e.currentTarget.dataset;
-    return UI.go(key, { status, overdue });
+    const { key, status, overdue, range } = e.currentTarget.dataset;
+    return UI.go(key, { status, overdue, range, ...(range ? { date: this.data.overview && this.data.overview.date || this.data.dateText || UI.time(Date.now()).slice(0,10) } : {}) });
   }
 });
