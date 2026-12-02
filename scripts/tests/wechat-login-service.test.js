@@ -28,6 +28,33 @@ async function setup(options) {
   return f;
 }
 
+test('profile student IDs reject existing school peers, preserve self ownership and release changed IDs', async () => {
+  const f = await setup({ phoneLoginEnabled: false });
+  await f.putUser();
+  const number = '202400000001';
+  await f.put(B, 'user', 'existing-student', { USER_MINI_OPENID: 'existing-student', USER_OBJ: { studentId: number } });
+  await assert.rejects(tenant.run(A, () => f.passport().editBase('new-user', profile())), /学号.*已登记/);
+  const input = profile(); input.forms.find(item => item.mark === 'studentId').val = '202400000002';
+  await tenant.run(A, () => f.passport().editBase('new-user', input));
+  await tenant.run(A, () => f.passport().editBase('new-user', input));
+  const key = value => tenant.run(A, () => f.store.schoolKey('crun', 'studentId', value));
+  assert.equal(f.table('identity_unique').get(key('202400000002')).userId, 'new-user');
+  input.forms.find(item => item.mark === 'studentId').val = '202400000003';
+  await tenant.run(A, () => f.passport().editBase('new-user', input));
+  assert.equal(f.table('identity_unique').get(key('202400000002')), undefined);
+  assert.equal(f.table('identity_unique').get(key('202400000003')).userId, 'new-user');
+});
+
+test('student ID locks reject another owner and remain isolated between schools', async () => {
+  const f = await setup({ phoneLoginEnabled: false }); await f.putUser();
+  const key = tenant.run(A, () => f.store.schoolKey('crun', 'studentId', '202400000001'));
+  await f.put(A, 'identity_unique', key, { userId: 'another-user' });
+  await assert.rejects(tenant.run(A, () => f.passport().editBase('new-user', profile())), /学号.*已登记/);
+  await f.put(C, 'user', tenant.run(C, () => f.store.schoolKey('crun', 'user', 'new-user')), { ...readyUser(), USER_FORMS: profile(C).forms });
+  await tenant.run(C, () => f.passport().editBase('new-user', profile(C)));
+  assert.equal(f.row(C).USER_PROFILE_COMPLETE, true);
+});
+
 test('WeChat nickname and avatar save independently and survive later identity login', async () => {
   const f = await setup({ phoneLoginEnabled: false });
   await tenant.run(A, () => f.passport().wechatIdentityLogin('new-user'));

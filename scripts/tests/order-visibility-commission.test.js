@@ -25,7 +25,7 @@ test('a cancelled order leaves the rider and poster lists but stays selectable f
  assert.deepEqual(await ids(f, 'rider', 'my_accept'), [id]);
  await f.service.exceptionMail('rider', id, { requestId: f.req('exception'), reason: '订单异常', note: '临时有事' });
  assert.deepEqual(await ids(f, 'rider', 'my_accept'), [id], 'exception is still in progress');
- await f.service.resolveExceptionMail('rider', id, { requestId: f.req('cancel'), resolution: 'cancel' });
+ await f.service.cancelMail('poster', id, { requestId: f.req('cancel'), note: '不再需要配送' });
  assert.equal(f.table('mail').get(id).MAIL_STATUS, 99);
  assert.ok(f.table('mail').get(id).MAIL_END_TIME > Date.now(), 'the pickup deadline has not passed');
  assert.deepEqual(await ids(f, 'rider', 'my_accept'), []);

@@ -400,7 +400,8 @@ class MailService extends Base {
     }
    } else if (action === 'cancel') {
     const unpickedException = state === 3 && mail.MAIL_EXCEPTION && mail.MAIL_EXCEPTION.previousStatus === 1 && mail.MAIL_EXCEPTION.reason !== '管理员介入';
-    if (!(poster && [-1,0].includes(state) || (poster || rider) && (state === 1 || unpickedException)) || mail.MAIL_PICKUP_TIME > 0) this.AppError('仅订单参与人可在取件前取消；取件后或管理员介入后请通过反馈与投诉处理');
+    if (rider && !poster) this.AppError('骑手接单后不能取消订单，取件前可释放订单或提交反馈');
+    if (!(poster && ([-1,0,1].includes(state) || unpickedException)) || mail.MAIL_PICKUP_TIME > 0) this.AppError('仅订单参与人可在取件前取消；取件后或管理员介入后请通过反馈与投诉处理');
     const needReason = ![-1, 0].includes(state);
     note = needReason ? rules.text(input.note || '', '取消原因', 300, true) : rules.text(input.note || '发布者取消', '取消原因', 300, true);
     mail.MAIL_STATUS = 99;
@@ -598,6 +599,7 @@ class MailService extends Base {
     if (byApplicant) {
      if (adminId || !this._isExceptionApplicant(mail,userId)) this.AppError('仅异常申请人可处理该异常');
      if (!['resume','cancel'].includes(input.resolution)) this.AppError('异常申请人只能恢复流程或取消订单');
+     if (input.resolution === 'cancel' && !poster) this.AppError('骑手接单后不能取消订单，取件前可释放订单或提交反馈');
      if (input.resolution === 'cancel' && (mail.MAIL_EXCEPTION.previousStatus !== 1 || mail.MAIL_PICKUP_TIME > 0)) this.AppError('取件后不能自行取消，请通过反馈解决');
      note = input.resolution === 'resume' ? '异常申请人恢复订单流程' : '异常申请人取消订单';
      message = input.resolution === 'resume'

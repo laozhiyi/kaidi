@@ -92,7 +92,7 @@ test('detail primary actions depend on actual order role and status, never on pa
  const cases = [[0, 'poster', 'edit'], [1, 'rider', 'pickup'], [4, 'rider', 'deliver'], [4, 'poster', 'contact'], [2, 'poster', 'confirm'], [2, 'rider', 'remind'], [3, 'rider', 'contact'], [9, 'poster', 'done'], [9, 'rider', 'done'], [99, 'public', 'orders']];
  for (const [status, role, action] of cases) {
   const mail = { ...base, MAIL_STATUS: status, mypost: role === 'poster', myaccept: role === 'rider', acceptUser: { USER_NAME: '小陈', USER_MOBILE: '13900000000' } };
-  const ui = UI.detail(mail, now); assert.equal(ui.primary, action); assert.equal(ui.canCancel, role === 'poster' && status === 0 || role === 'rider' && status === 1);
+  const ui = UI.detail(mail, now); assert.equal(ui.primary, action); assert.equal(ui.canCancel, role === 'poster' && status === 0);
   if ([2, 4].includes(status) && role !== 'public') assert.equal(ui.canCancel, false);
   if (status === 9 && role !== 'public') assert.equal(ui.primaryLabel, role === 'poster' ? '已收货' : '已送达');
  }
@@ -102,7 +102,7 @@ test('exception applicant gets a primary action to resume or cancel the order', 
  const mail = { ...base, MAIL_STATUS: 3, myaccept: true, MAIL_EXCEPTION: { reason: '物品损坏' }, MAIL_EXCEPTION_CAN_RESOLVE: true };
  const ui = UI.detail(mail, now);
  assert.equal(ui.canResolveException, true); assert.equal(ui.primary, 'resolve_exception'); assert.equal(ui.primaryLabel, '处理异常订单');
- assert.match(ui.note, /恢复原订单流程或取消订单/);
+ assert.match(ui.note, /恢复原订单流程/); assert.equal(ui.canCancel, false);
  const other = UI.detail({ ...mail, MAIL_EXCEPTION_CAN_RESOLVE: false }, now);
  assert.equal(other.canResolveException, false); assert.equal(other.primary, 'contact');
 });
@@ -146,7 +146,8 @@ test('exception applicant confirms resume or cancel before submitting', async ()
  p._visible = true; p.load = async () => {};
  const mail = { ...base, MAIL_STATUS: 3, myaccept: true, MAIL_EXCEPTION: { reason: '物品损坏' }, MAIL_EXCEPTION_CAN_RESOLVE: true };
  p.setData({ id: 'order', loading: false, mail, detailUI: UI.detail(mail, now) });
- p.bindResolveExceptionTap(); assert.deepEqual(Array.from(sheet.itemList), ['恢复订单流程', '取消订单']);
+ p.bindResolveExceptionTap(); assert.deepEqual(Array.from(sheet.itemList), ['恢复订单流程']);
+ await p._resolveException('cancel'); assert.equal(command, undefined);
  sheet.success({ tapIndex: 0 }); assert.match(modal.title, /恢复/); modal.success({ confirm: true }); await new Promise(resolve => setImmediate(resolve));
  assert.equal(command.route, 'mail/resolve_exception'); assert.equal(command.params.resolution, 'resume');
 });

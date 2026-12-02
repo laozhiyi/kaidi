@@ -74,6 +74,12 @@ for(const actor of ['poster','rider']) test(actor+' can cancel before pickup, cl
  const f=fixture(),id=await f.publish();await f.service.acceptMail('rider',id,{requestId:f.req('accept')});
  const row=f.table('mail').get(id);Object.assign(row,{MAIL_PAYMENT_MODE:'adapay',MAIL_PAY_STATUS:1,MAIL_PAY_NO:'payment-test'});
  const amount=row.MAIL_TOTAL_FEE,input={requestId:f.req('cancel'),note:'测试取消原因'};
+ if(actor==='rider') {
+  await assert.rejects(f.service.cancelMail(actor,id,input),/骑手接单后不能取消订单/);
+  assert.equal(f.table('mail').get(id).MAIL_STATUS,1);
+  assert.notEqual(f.table('mail').get(id).MAIL_REFUND_STATUS,'pending');
+  return;
+ }
  await f.service.cancelMail(actor,id,input);
  const done=f.table('mail').get(id);
  assert.equal(done.MAIL_STATUS,99);assert.equal(done.MAIL_REFUND_STATUS,'pending');assert.equal(done.MAIL_TOTAL_FEE,amount);
@@ -107,8 +113,13 @@ test('both parties can cancel a user-reported pre-pickup exception but cannot ov
  for(const actor of ['poster','rider']){
   const f=fixture(),id=await f.publish();await f.service.acceptMail('rider',id,{requestId:f.req('accept')});
   await f.service.exceptionMail('rider',id,{requestId:f.req('exception'),reason:'取件失败',note:'无法核对取件信息'});
-  assert.equal(UI.detail({...f.table('mail').get(id),mypost:actor==='poster',myaccept:actor==='rider'}).canCancel,true);
-  await f.service.cancelMail(actor,id,{requestId:f.req('cancel'),note:'异常取消'});assert.equal(f.table('mail').get(id).MAIL_STATUS,99);
+  assert.equal(UI.detail({...f.table('mail').get(id),mypost:actor==='poster',myaccept:actor==='rider'}).canCancel,actor==='poster');
+  if(actor==='rider') {
+   await assert.rejects(f.service.cancelMail(actor,id,{requestId:f.req('cancel'),note:'异常取消'}),/骑手接单后不能取消订单/);
+   assert.equal(f.table('mail').get(id).MAIL_STATUS,3);
+  } else {
+   await f.service.cancelMail(actor,id,{requestId:f.req('cancel'),note:'异常取消'});assert.equal(f.table('mail').get(id).MAIL_STATUS,99);
+  }
  }
  const f=fixture(),id=await f.publish();await f.service.acceptMail('rider',id,{requestId:f.req('accept')});
  await f.service.holdMail('admin',id,{requestId:f.req('hold'),note:'核实投诉'});
@@ -125,7 +136,8 @@ test('a complaint alone preserves the waiting receipt state; an admin hold suspe
 });
 test('the client does not offer cancellation to a third party or after pickup',()=>{
  const row={MAIL_STATUS:1,MAIL_END_TIME:Date.now()+60000,MAIL_OBJ:{},myaccept:true};
- assert.equal(UI.detail(row).canCancel,true);
+ assert.equal(UI.detail(row).canCancel,false);
+ assert.equal(UI.detail({...row,myaccept:false,mypost:true}).canCancel,true);
  assert.equal(UI.detail({...row,MAIL_PICKUP_TIME:1}).canCancel,false);
  assert.equal(UI.detail({...row,myaccept:false}).canCancel,false);
 });

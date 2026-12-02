@@ -260,7 +260,9 @@ test('pre-pickup release and cancel enforce required reasons, release reopens or
   assert.ok(rider2Noticed && rider2Noticed.content.includes('骑手一直不取件'));
 
   await f.service.acceptMail('rider2', id, { requestId: f.req('acc-can') });
-  await f.service.cancelMail('rider2', id, { requestId: f.req('can-rider'), note: '面单姓名手机号不符且联系不上' });
+  await assert.rejects(f.service.cancelMail('rider2', id, { requestId: f.req('can-rider'), note: '面单姓名手机号不符且联系不上' }), /骑手接单后不能取消订单/);
+  assert.equal(f.table('mail').get(id).MAIL_STATUS, 1);
+  await f.service.cancelMail('poster', id, { requestId: f.req('can-poster'), note: '面单姓名手机号不符且联系不上' });
   assert.equal(f.table('mail').get(id).MAIL_STATUS, 99);
   const posterCancelNotice = [...f.table('notification').values()].find(n => n.userId === 'poster' && n.action === 'cancel');
   assert.ok(posterCancelNotice && posterCancelNotice.content.includes('面单姓名手机号不符且联系不上'));

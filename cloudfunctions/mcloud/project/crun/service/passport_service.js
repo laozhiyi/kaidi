@@ -63,6 +63,11 @@ class PassportService extends BaseProjectService {
   if (!campusList.includes(campus) && campus !== profileRules.formValue(previous && previous.USER_FORMS, 'campus')) this.AppError('请选择有效的所在校区');
   const conflict = await this._findPhoneConflict(mobile, userId);
   if (conflict) this.AppError('该联系电话已登记，请核对后重试');
+  const studentId = String(profileRules.formValue(forms, 'studentId') || '').trim();
+  if (studentId) {
+   const duplicate = await UserModel.getOne({ 'USER_OBJ.studentId': studentId, USER_MINI_OPENID: ['<>', userId] }, '_id');
+   if (duplicate) this.AppError('该学号/工号已登记，请核对后重试');
+  }
   await store.limit(this.getProjectId(), userId, 'profile', 10, 3600000);
   const id = previous._id;
   await store.transaction(async tx => {
@@ -85,7 +90,19 @@ class PassportService extends BaseProjectService {
     const oldKey = store.schoolKey(this.getProjectId(), 'phone', current.USER_MOBILE), old = await store.get(tx, 'identity_unique', oldKey);
     if (old && old.userId === userId) await tx.collection(store.collection('identity_unique')).doc(oldKey).remove();
    }
+   const studentKey = studentId ? store.schoolKey(this.getProjectId(), 'studentId', studentId) : '';
+   if (studentKey) {
+    const owner = await store.get(tx, 'identity_unique', studentKey);
+    if (owner && owner.userId !== userId) this.AppError('该学号/工号已登记，请核对后重试');
+   }
+   const oldStudentId = String(profileRules.formValue(current.USER_FORMS, 'studentId') || '').trim();
+   if (oldStudentId && oldStudentId !== studentId) {
+    const oldKey = store.schoolKey(this.getProjectId(), 'studentId', oldStudentId);
+    const owner = await store.get(tx, 'identity_unique', oldKey);
+    if (owner && owner.userId === userId) await tx.collection(store.collection('identity_unique')).doc(oldKey).remove();
+   }
    const now = Date.now(), data = current;
+   if (studentKey) await store.set(tx, 'identity_unique', studentKey, { _pid: this.getProjectId(), userId, updatedAt: now });
    // 旧证件随资料保存移除前登记归属，注销时仍可擦除。
    const retiredMedia = [profileRules.formValue(current.USER_FORMS, 'studentCard'), current.USER_OBJ?.studentCard];
    const accepted = Agreements.userConsent(current.USER_AGREEMENTS, input.agreements, now);

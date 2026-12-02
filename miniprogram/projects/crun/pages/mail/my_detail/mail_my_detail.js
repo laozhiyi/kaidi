@@ -290,8 +290,10 @@ Page({
  bindResolveExceptionTap() {
   const ui = this.data.detailUI;
   if (!this._visible || !ui || !ui.canResolveException || this.data.busy || this.data.loading || this.data.error || this._performing) return;
-  Dialog.showActionSheet({ itemList: ['恢复订单流程', '取消订单'], success: result => {
-   const resolution = result && result.tapIndex === 0 ? 'resume' : result && result.tapIndex === 1 ? 'cancel' : '';
+  const itemList = ['恢复订单流程'];
+  if (ui.canCancel) itemList.push('取消订单');
+  Dialog.showActionSheet({ itemList, success: result => {
+   const resolution = result && result.tapIndex === 0 ? 'resume' : result && result.tapIndex === 1 && ui.canCancel ? 'cancel' : '';
    if (!resolution || !this._visible) return;
    const resume = resolution === 'resume';
    Dialog.showModal({
@@ -304,7 +306,7 @@ Page({
  },
  async _resolveException(resolution) {
   const ui = this.data.detailUI;
-  if (!this._visible || !ui || !ui.canResolveException || !['resume', 'cancel'].includes(resolution) || this.data.busy || this.data.loading || this.data.error || this._performing) return;
+  if (!this._visible || !ui || !ui.canResolveException || (!['resume', 'cancel'].includes(resolution) || resolution === 'cancel' && !ui.canCancel) || this.data.busy || this.data.loading || this.data.error || this._performing) return;
   this._performing = true; this.setData({ busy: true });
   try {
    if (!await PassportBiz.loginMustCancelWin(this) || !this._visible) return;
@@ -427,7 +429,7 @@ Page({
     pickup: { title: '确认已取件', content: '确认已经取齐或购齐本单所有物品吗？接下来请上传凭证（照片或视频），提交后进入配送中。', confirmText: '上传凭证' },
     deliver: { title: '确认已送达', content: '确认已将本单所有包裹送到收件地址吗？接下来选择送达方式并提交凭证，提交后通知发布者确认收货。', confirmText: '提交凭证' },
     confirm: { title: '确认收货', content: '请先核对包裹、数量和外观是否无误。确认后将触发报酬分账；银行卡不会立即到账，可结算款项按账户安排在次日或下一个工作日分批打款，实际到账以支付机构和银行处理为准。' },
-    cancel: { title: '取消订单', content: '取件前双方均可取消，不收违约金。取消后订单关闭、不重新上架，已支付金额将申请原路退回，到账以支付机构和银行处理为准。确定取消吗？' }
+    cancel: { title: '取消订单', content: '发布者可在取件前取消，不收违约金。取消后订单关闭、不重新上架，已支付金额将申请原路退回，到账以支付机构和银行处理为准。确定取消吗？' }
    };
    const result = await new Promise(resolve => Dialog.showModal({ ...prompts[action], success: resolve, fail: () => resolve({ confirm: false }) }));
    if (!result.confirm || !this._visible) return;

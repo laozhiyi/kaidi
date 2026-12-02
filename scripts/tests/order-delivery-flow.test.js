@@ -90,7 +90,7 @@ test('both parties can enter exception handling after pickup or delivery, then r
  await h.f.service.exceptionMail('rider', h.id, { requestId: h.f.req('exception-delivered'), reason: '联系不上', note: '申请异常处理' });
  assert.equal(h.stored().MAIL_STATUS, 3); assert.equal(h.stored().MAIL_EXCEPTION.previousStatus, 2);
  assert.equal((await h.f.service.viewMail('rider', h.id)).MAIL_EXCEPTION_CAN_RESOLVE, true);
- await assert.rejects(h.f.service.resolveExceptionMail('rider', h.id, { requestId: h.f.req('cancel-delivered-exception'), resolution: 'cancel' }), /取件后不能自行取消，请通过反馈解决/);
+ await assert.rejects(h.f.service.resolveExceptionMail('rider', h.id, { requestId: h.f.req('cancel-delivered-exception'), resolution: 'cancel' }), /骑手接单后不能取消订单/);
  await h.f.service.resolveExceptionMail('rider', h.id, { requestId: h.f.req('resume-delivered-exception'), resolution: 'resume' });
  assert.equal(h.stored().MAIL_STATUS, 2);
 });
@@ -112,7 +112,12 @@ test('the exception applicant can resume or cancel while other participants cann
  assert.equal((await f.service.viewMail('rider', id)).MAIL_EXCEPTION_CAN_RESOLVE, true);
  assert.equal((await f.service.viewMail('poster', id)).MAIL_EXCEPTION_CAN_RESOLVE, false);
  await assert.rejects(f.service.resolveExceptionMail('poster', id, { requestId: f.req('resolve-other-poster'), resolution: 'cancel' }), /仅异常申请人/);
- await f.service.resolveExceptionMail('rider', id, { requestId: f.req('resolve-cancel'), resolution: 'cancel' });
+ await assert.rejects(f.service.resolveExceptionMail('rider', id, { requestId: f.req('resolve-cancel'), resolution: 'cancel' }), /骑手接单后不能取消订单/);
+ assert.equal(f.table('mail').get(id).MAIL_STATUS, 3);
+ await f.service.resolveExceptionMail('rider', id, { requestId: f.req('rider-resume'), resolution: 'resume' });
+ await assert.rejects(f.service.cancelMail('rider', id, { requestId: f.req('rider-cancel'), note: '无法继续配送' }), /骑手接单后不能取消订单/);
+ assert.equal(f.table('mail').get(id).MAIL_STATUS, 1);
+ await f.service.cancelMail('poster', id, { requestId: f.req('poster-cancel'), note: '不再需要服务' });
  assert.equal(f.table('mail').get(id).MAIL_STATUS, 99);
 });
 

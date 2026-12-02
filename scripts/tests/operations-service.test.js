@@ -185,7 +185,7 @@ test('registration is unique under racing calls and cannot self-authorize or edi
  await svc.wechatIdentityLogin('newuser2');
  await assert.rejects(svc.register('newuser2',input),/登记/);
  // 停用账号可以重新提交资料，提交后进入待审核，等待管理员复核。
- f.user('blocked',{USER_STATUS:9});await svc.editBase('blocked',{...input,pic:'cloud://fixture/avatar',mobile:'13987654321'});
+ f.user('blocked',{USER_STATUS:9});await svc.editBase('blocked',{...input,pic:'cloud://fixture/avatar',mobile:'13987654321',forms:input.forms.map(item=>item.mark==='studentId'?{...item,val:'202400000002'}:item)});
  assert.equal(f.table('user').get('blocked').USER_STATUS,0);
 });
 

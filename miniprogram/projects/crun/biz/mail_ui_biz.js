@@ -273,7 +273,7 @@ function detail(mail, now = Date.now()) {
  let title = mail.myaccept && status === 1 ? '请前往快递点取件' : mail.myaccept && status === 4 ? '配送进行中' : mail.myaccept && status === 2 ? '等待发布者确认' : state.title;
  let note = !participant && status === 0 && !expired ? '接单后可查看联系人信息、取件码和截图' : mail.myaccept && status === 1 ? '取齐本单包裹后，上传凭证（照片或视频）并点击“已取件”开始配送' : mail.myaccept && status === 4 ? '送到收件地址后，选择放置指定位置或当面交付，并提交凭证' : mail.myaccept && status === 2 ? '已通知发布者核对，可提醒对方确认收货；送达满8小时自动确认' : state.note;
  if (status === -1) {title='待支付，尚未发布';note='微信支付确认后订单才会出现在接单列表';}
- if (canResolveException) { title = '请处理配送异常'; note = '你是本次异常申请人，可以恢复原订单流程或取消订单'; }
+ if (canResolveException) { title = '请处理配送异常'; note = mail.mypost && !(mail.MAIL_PICKUP_TIME > 0) && mail.MAIL_EXCEPTION && mail.MAIL_EXCEPTION.previousStatus === 1 ? '你是本次异常申请人，可以恢复原订单流程或取消订单' : '你是本次异常申请人，可以恢复原订单流程；其他问题请提交反馈'; }
  if (orderProgress.adminCompleted) { title = '管理员已完结订单'; note = '本单由管理员处理完结，具体情况请查看处理记录'; }
  if (serviceType !== 'take') {
   if (status === 1) { title = serviceType === 'buy' ? (mail.myaccept ? '请前往购买商品' : '等待骑手购买') : (mail.myaccept ? '请前往取件地址' : '等待骑手取件'); note = serviceType === 'buy' ? '请按要求购买，超出预算先联系发布者；购齐后开始配送' : '请按填写的取件位置交接物品，取齐后开始配送'; }
@@ -347,7 +347,7 @@ function detail(mail, now = Date.now()) {
   // 已送达待确认时不再暴露发布人电话，改为站内提醒。
   hideContactCall: !!(mail.myaccept && status === 2), contactHidden,
   canUpdateProof: !!mail.myaccept && status === 2 && !!mail.MAIL_DELIVERY_PROOF, proofUpdatedAt: time(mail.MAIL_DELIVERY_PROOF && mail.MAIL_DELIVERY_PROOF.updatedAt),
-  primary, primaryLabel, receipt: receiptEntry, history, canResolveException, canModifyInfo: !!(mail.mypost && [1, 4].includes(status) && !(mail.MAIL_MODIFY_REQUEST && mail.MAIL_MODIFY_REQUEST.status === 'pending')), canRelease: !(mail.MAIL_PICKUP_TIME > 0) && participant && (status === 1 || status === 3 && mail.MAIL_EXCEPTION && mail.MAIL_EXCEPTION.previousStatus === 1 && mail.MAIL_EXCEPTION.reason !== '管理员介入'), cancelRequiresReason: ![-1, 0].includes(status), canCancel: !(mail.MAIL_PICKUP_TIME > 0) && !!(!!mail.mypost && [-1,0].includes(status) || participant && (status === 1 || status === 3 && mail.MAIL_EXCEPTION && mail.MAIL_EXCEPTION.previousStatus === 1 && mail.MAIL_EXCEPTION.reason !== '管理员介入'))
+  primary, primaryLabel, receipt: receiptEntry, history, canResolveException, canModifyInfo: !!(mail.mypost && [1, 4].includes(status) && !(mail.MAIL_MODIFY_REQUEST && mail.MAIL_MODIFY_REQUEST.status === 'pending')), canRelease: !(mail.MAIL_PICKUP_TIME > 0) && participant && (status === 1 || status === 3 && mail.MAIL_EXCEPTION && mail.MAIL_EXCEPTION.previousStatus === 1 && mail.MAIL_EXCEPTION.reason !== '管理员介入'), cancelRequiresReason: ![-1, 0].includes(status), canCancel: !(mail.MAIL_PICKUP_TIME > 0) && !!mail.mypost && ([-1,0,1].includes(status) || status === 3 && mail.MAIL_EXCEPTION && mail.MAIL_EXCEPTION.previousStatus === 1 && mail.MAIL_EXCEPTION.reason !== '管理员介入')
  };
 }
 module.exports = { COMMISSION_RATE, time, service, receipt, progress, detail, requirementText, requirementTags, priceAdjust, modifyRequest, commission, mediaPurgeNotice, deliveryAddress: Address.formatOrderAddress };
